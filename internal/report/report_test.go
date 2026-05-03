@@ -28,6 +28,16 @@ func TestWriteAndReadJSON(t *testing.T) {
 	}
 }
 
+func TestMarshalJSON(t *testing.T) {
+	data, err := MarshalJSON(sampleResult())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"success": true`) {
+		t.Fatalf("json = %s", string(data))
+	}
+}
+
 func TestWriteMarkdown(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "report.md")

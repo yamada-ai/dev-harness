@@ -69,6 +69,12 @@ Run checks:
 dh check
 ```
 
+Print machine-readable check results:
+
+```sh
+dh check --json
+```
+
 Capture project context:
 
 ```sh
@@ -122,6 +128,8 @@ The Phase 1 schema is intentionally small:
 - `review.max_file_bytes`: optional per-file content budget. Defaults to `8000`.
 
 Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
+
+`dh check --json` prints the same check result model written to `.harness/last-check.json`, making it suitable for CI and agent callers.
 
 Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
 

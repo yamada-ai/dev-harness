@@ -208,11 +208,12 @@ func (b *budgetedBuilder) remaining() int {
 }
 
 func (b *budgetedBuilder) addRequired(value string) bool {
-	if b.remaining() <= 0 {
+	remaining := b.remaining()
+	if remaining <= 0 {
 		return false
 	}
-	b.b.WriteString(fit(value, b.remaining()))
-	return len(value) <= b.remaining()
+	b.b.WriteString(fit(value, remaining))
+	return len(value) <= remaining
 }
 
 func (b *budgetedBuilder) addCapped(prefix, value, suffix string, maxValueBytes int) bool {

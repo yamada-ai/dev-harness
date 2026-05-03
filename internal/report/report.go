@@ -11,12 +11,20 @@ import (
 )
 
 func WriteJSON(path string, result *checks.RunResult) error {
-	data, err := json.MarshalIndent(result, "", "  ")
+	data, err := MarshalJSON(result)
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o644)
+}
+
+func MarshalJSON(result *checks.RunResult) ([]byte, error) {
+	data, err := json.MarshalIndent(result, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	data = append(data, '\n')
+	return data, nil
 }
 
 func ReadJSON(path string) (*checks.RunResult, error) {
