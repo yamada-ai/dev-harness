@@ -23,7 +23,7 @@ func Collect(root string) (Snapshot, error) {
 	}
 	changed, err := changedFiles(root)
 	if err != nil {
-		changed = nil
+		changed = []string{}
 	}
 	return Snapshot{
 		Branch:       strings.TrimSpace(branch),
@@ -42,7 +42,7 @@ func changedFiles(root string) ([]string, error) {
 		untracked = ""
 	}
 	seen := map[string]bool{}
-	var files []string
+	files := []string{}
 	for _, list := range []string{diffNames, untracked} {
 		for _, file := range strings.Fields(list) {
 			if !seen[file] {

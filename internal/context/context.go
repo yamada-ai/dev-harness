@@ -56,6 +56,24 @@ func WriteJSON(path string, snapshot *Snapshot) error {
 	return os.WriteFile(path, data, 0o644)
 }
 
+func ReadJSON(path string) (*Snapshot, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read context: %w", err)
+	}
+	var snapshot Snapshot
+	if err := json.Unmarshal(data, &snapshot); err != nil {
+		return nil, fmt.Errorf("parse context: %w", err)
+	}
+	if snapshot.Git.ChangedFiles == nil {
+		snapshot.Git.ChangedFiles = []string{}
+	}
+	if snapshot.Files == nil {
+		snapshot.Files = []FileSnapshot{}
+	}
+	return &snapshot, nil
+}
+
 func collectFiles(root string, cfg config.ContextConfig) ([]FileSnapshot, error) {
 	paths, err := matchingPaths(root, cfg)
 	if err != nil {

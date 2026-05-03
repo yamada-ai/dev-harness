@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 const (
 	defaultProvider = "ollama"
 	defaultBaseURL  = "http://localhost:11434"
+	defaultModel    = "qwen3.5:4b"
 	defaultTimeout  = 5 * time.Second
 )
 
@@ -27,16 +29,32 @@ type Status struct {
 }
 
 func Ping(cfg config.LLMConfig) (*Status, error) {
+	cfg = withDefaults(cfg)
+	if cfg.Provider != "ollama" {
+		return nil, fmt.Errorf("unsupported llm provider %q", cfg.Provider)
+	}
+	return pingOllama(cfg)
+}
+
+func Generate(cfg config.LLMConfig, prompt string) (string, error) {
+	cfg = withDefaults(cfg)
+	if cfg.Provider != "ollama" {
+		return "", fmt.Errorf("unsupported llm provider %q", cfg.Provider)
+	}
+	return generateOllama(cfg, prompt)
+}
+
+func withDefaults(cfg config.LLMConfig) config.LLMConfig {
 	if cfg.Provider == "" {
 		cfg.Provider = defaultProvider
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = defaultBaseURL
 	}
-	if cfg.Provider != "ollama" {
-		return nil, fmt.Errorf("unsupported llm provider %q", cfg.Provider)
+	if cfg.Model == "" {
+		cfg.Model = defaultModel
 	}
-	return pingOllama(cfg)
+	return cfg
 }
 
 func pingOllama(cfg config.LLMConfig) (*Status, error) {
@@ -86,4 +104,50 @@ func parseOllamaTags(r io.Reader) ([]string, error) {
 		models = append(models, model.Name)
 	}
 	return models, nil
+}
+
+func generateOllama(cfg config.LLMConfig, prompt string) (string, error) {
+	baseURL := strings.TrimRight(cfg.BaseURL, "/")
+	body, err := json.Marshal(map[string]any{
+		"model":  cfg.Model,
+		"prompt": prompt,
+		"stream": false,
+		"think":  false,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	client := &http.Client{Timeout: 2 * time.Minute}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+"/api/generate", bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("generate ollama: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", fmt.Errorf("generate ollama: unexpected status %s", resp.Status)
+	}
+	response, err := parseOllamaGenerate(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("parse ollama generate: %w", err)
+	}
+	return response, nil
+}
+
+func parseOllamaGenerate(r io.Reader) (string, error) {
+	var result struct {
+		Response string `json:"response"`
+	}
+	if err := json.NewDecoder(r).Decode(&result); err != nil {
+		return "", err
+	}
+	return result.Response, nil
 }

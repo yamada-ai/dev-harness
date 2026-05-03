@@ -17,6 +17,16 @@ func TestParseOllamaTags(t *testing.T) {
 	}
 }
 
+func TestParseOllamaGenerate(t *testing.T) {
+	response, err := parseOllamaGenerate(strings.NewReader(`{"response":"review text"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response != "review text" {
+		t.Fatalf("response = %q", response)
+	}
+}
+
 func TestPingRejectsUnsupportedProvider(t *testing.T) {
 	_, err := Ping(config.LLMConfig{Provider: "other"})
 	if err == nil {

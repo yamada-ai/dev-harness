@@ -14,6 +14,7 @@ Phase 1 prioritizes practical local use:
 - `dh check` reads `harness.yaml`, runs configured checks, captures `stdout`, `stderr`, exit code, and duration, then stores the latest result in `.harness/last-check.json`.
 - `dh context` captures a project snapshot for future review and LLM workflows.
 - `dh report` reads the latest check result and writes `reports/harness-report.json` plus `reports/harness-report.md`.
+- `dh review --failed` sends failed checks plus context to the configured LLM and writes `.harness/review.md`.
 - `dh llm ping` checks connectivity to a configured local LLM provider.
 
 The implementation is a single Go CLI. Configuration is YAML. SDKs, plugin systems, IRs, web UI, and full LLM workflows are intentionally out of scope for the MVP.
@@ -80,6 +81,12 @@ Write reports:
 dh report
 ```
 
+Review failed checks with the local LLM:
+
+```sh
+dh review --failed
+```
+
 Check the local LLM endpoint:
 
 ```sh
@@ -106,7 +113,7 @@ The Phase 1 schema is intentionally small:
 
 Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
 
-Phase 1 only pings the provider and lists installed Ollama models. It does not send code context to a model or perform AI review.
+Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
 
 ## Context
 
@@ -125,6 +132,24 @@ The context snapshot is the stable input layer for later commands such as `dh re
 - files matched by `context.include` and filtered by `context.exclude`
 
 File contents are capped at 200 KiB per file and marked with `truncated: true` when capped. This keeps the snapshot usable before a more explicit token budget and secret redaction layer exists.
+
+## Review
+
+`dh review --failed` reads:
+
+```text
+harness.yaml
+.harness/context.json
+.harness/last-check.json
+```
+
+It extracts failed checks, adds the Git diff, changed files, and context files, then sends the assembled prompt to Ollama `/api/generate`. The output is written to:
+
+```text
+.harness/review.md
+```
+
+If there are no failed checks, `dh review --failed` writes a short Markdown note and does not call the LLM.
 
 ## Reports
 
@@ -153,6 +178,7 @@ internal/report/     JSON and Markdown report writers
 internal/context/    project context snapshot generation
 internal/git/        branch, diff, and changed-file collection
 internal/llm/        local LLM provider connectivity
+internal/review/     review prompt assembly and output
 examples/            sample harness configs
 reports/             generated report output
 ```

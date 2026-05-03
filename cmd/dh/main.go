@@ -12,12 +12,14 @@ import (
 	harnesscontext "github.com/yamada2/dev-harness/internal/context"
 	"github.com/yamada2/dev-harness/internal/llm"
 	"github.com/yamada2/dev-harness/internal/report"
+	"github.com/yamada2/dev-harness/internal/review"
 )
 
 const (
 	defaultConfigPath  = "harness.yaml"
 	defaultStatePath   = ".harness/last-check.json"
 	defaultContextPath = ".harness/context.json"
+	defaultReviewPath  = ".harness/review.md"
 	defaultReportsDir  = "reports"
 )
 
@@ -43,6 +45,8 @@ func run(args []string) error {
 		return runContext(args[1:])
 	case "report":
 		return runReport(args[1:])
+	case "review":
+		return runReview(args[1:])
 	case "llm":
 		return runLLM(args[1:])
 	case "help", "-h", "--help":
@@ -134,6 +138,50 @@ func runContext(args []string) error {
 	return nil
 }
 
+func runReview(args []string) error {
+	fs := flag.NewFlagSet("review", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", defaultConfigPath, "config file to read")
+	contextPath := fs.String("context", defaultContextPath, "context JSON to read")
+	statePath := fs.String("state", defaultStatePath, "latest check result JSON to read")
+	outPath := fs.String("out", defaultReviewPath, "path to write review Markdown")
+	failedOnly := fs.Bool("failed", false, "review failed checks only")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	contextSnapshot, err := harnesscontext.ReadJSON(*contextPath)
+	if err != nil {
+		return err
+	}
+	checkResult, err := report.ReadJSON(*statePath)
+	if err != nil {
+		return err
+	}
+
+	content, err := review.Run(review.Input{
+		Config:      cfg,
+		Context:     contextSnapshot,
+		CheckResult: checkResult,
+		FailedOnly:  *failedOnly,
+	})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
+		return err
+	}
+	if err := review.WriteMarkdown(*outPath, content); err != nil {
+		return err
+	}
+	fmt.Printf("wrote %s\n", *outPath)
+	return nil
+}
+
 func runReport(args []string) error {
 	fs := flag.NewFlagSet("report", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -216,5 +264,6 @@ Usage:
   dh check [-config harness.yaml] [-state .harness/last-check.json]
   dh context [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
+  dh review [--failed] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
   dh llm ping [-config harness.yaml]`)
 }
