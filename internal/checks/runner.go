@@ -15,11 +15,20 @@ const DefaultTimeout = 5 * time.Minute
 
 type RunResult struct {
 	Project   config.ProjectConfig `json:"project"`
+	Git       GitMetadata          `json:"git,omitempty"`
 	StartedAt time.Time            `json:"started_at"`
 	EndedAt   time.Time            `json:"ended_at"`
 	Duration  string               `json:"duration"`
 	Success   bool                 `json:"success"`
 	Checks    []CheckResult        `json:"checks"`
+}
+
+type GitMetadata struct {
+	Head              string `json:"head,omitempty"`
+	Branch            string `json:"branch,omitempty"`
+	DiffHash          string `json:"diff_hash,omitempty"`
+	Dirty             bool   `json:"dirty"`
+	ChangedFilesCount int    `json:"changed_files_count"`
 }
 
 type CheckResult struct {

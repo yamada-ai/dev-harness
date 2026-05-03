@@ -21,8 +21,10 @@ type Status struct {
 }
 
 type GitStatus struct {
+	Head              string `json:"head"`
 	Branch            string `json:"branch"`
 	Dirty             bool   `json:"dirty"`
+	DiffHash          string `json:"diff_hash"`
 	ChangedFilesCount int    `json:"changed_files_count"`
 }
 
@@ -35,12 +37,16 @@ type ArtifactStatus struct {
 type CheckArtifact struct {
 	Exists    bool       `json:"exists"`
 	Success   bool       `json:"success"`
+	Head      string     `json:"head,omitempty"`
+	DiffHash  string     `json:"diff_hash,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 	Stale     bool       `json:"stale"`
 }
 
 type ContextArtifact struct {
 	Exists       bool       `json:"exists"`
+	Head         string     `json:"head,omitempty"`
+	DiffHash     string     `json:"diff_hash,omitempty"`
 	FilesCount   int        `json:"files_count"`
 	ContextBytes int        `json:"context_bytes"`
 	UpdatedAt    *time.Time `json:"updated_at,omitempty"`
@@ -65,15 +71,17 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 	if err != nil {
 		return nil, err
 	}
-	check := checkArtifact(paths.Check)
-	contextArtifact := contextArtifact(paths.Context)
+	check := checkArtifact(paths.Check, gitSnapshot)
+	contextArtifact := contextArtifact(paths.Context, gitSnapshot)
 	review := reviewArtifact(paths.Review)
 	dirty := len(gitSnapshot.ChangedFiles) > 0
 	status := &Status{
 		Project: cfg.Project.Name,
 		Git: GitStatus{
+			Head:              gitSnapshot.Head,
 			Branch:            gitSnapshot.Branch,
 			Dirty:             dirty,
+			DiffHash:          gitSnapshot.DiffHash,
 			ChangedFilesCount: len(gitSnapshot.ChangedFiles),
 		},
 		Artifacts: ArtifactStatus{
@@ -83,6 +91,7 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 		},
 		LLM: llm.Resolve(cfg.LLM),
 	}
+	status.Artifacts.Review.Stale = reviewStale(status)
 	status.NextActions = nextActions(status)
 	return status, nil
 }
@@ -95,7 +104,7 @@ func MarshalJSON(status *Status) ([]byte, error) {
 	return append(data, '\n'), nil
 }
 
-func checkArtifact(path string) CheckArtifact {
+func checkArtifact(path string, current git.Snapshot) CheckArtifact {
 	info, ok := stat(path)
 	if !ok {
 		return CheckArtifact{Exists: false, Stale: true}
@@ -104,14 +113,18 @@ func checkArtifact(path string) CheckArtifact {
 	if err != nil {
 		return CheckArtifact{Exists: true, UpdatedAt: &info.ModTime, Stale: true}
 	}
+	stale := result.Git.Head == "" || result.Git.Head != current.Head || result.Git.DiffHash != current.DiffHash
 	return CheckArtifact{
 		Exists:    true,
 		Success:   result.Success,
+		Head:      result.Git.Head,
+		DiffHash:  result.Git.DiffHash,
 		UpdatedAt: &info.ModTime,
+		Stale:     stale,
 	}
 }
 
-func contextArtifact(path string) ContextArtifact {
+func contextArtifact(path string, current git.Snapshot) ContextArtifact {
 	info, ok := stat(path)
 	if !ok {
 		return ContextArtifact{Exists: false, Stale: true}
@@ -121,11 +134,15 @@ func contextArtifact(path string) ContextArtifact {
 		return ContextArtifact{Exists: true, UpdatedAt: &info.ModTime, Stale: true}
 	}
 	summary := harnesscontext.NewSummary(snapshot)
+	stale := snapshot.Git.Head == "" || snapshot.Git.Head != current.Head || snapshot.Git.DiffHash != current.DiffHash
 	return ContextArtifact{
 		Exists:       true,
+		Head:         snapshot.Git.Head,
+		DiffHash:     snapshot.Git.DiffHash,
 		FilesCount:   summary.FilesCount,
 		ContextBytes: summary.ContextBytes,
 		UpdatedAt:    &info.ModTime,
+		Stale:        stale,
 	}
 }
 
@@ -142,17 +159,17 @@ func reviewArtifact(path string) ReviewArtifact {
 
 func nextActions(status *Status) []string {
 	actions := []string{}
-	if !status.Artifacts.Check.Exists {
+	if !status.Artifacts.Check.Exists || status.Artifacts.Check.Stale {
 		actions = append(actions, "run_check")
 	}
-	if !status.Artifacts.Context.Exists || status.Git.Dirty {
+	if !status.Artifacts.Context.Exists || status.Artifacts.Context.Stale {
 		actions = append(actions, "run_context")
 	}
-	if status.Artifacts.Check.Exists && !status.Artifacts.Check.Success {
-		if !status.Artifacts.Context.Exists || status.Git.Dirty {
+	if status.Artifacts.Check.Exists && !status.Artifacts.Check.Stale && !status.Artifacts.Check.Success {
+		if !status.Artifacts.Context.Exists || status.Artifacts.Context.Stale {
 			actions = append(actions, "run_context")
 		}
-		if !status.Artifacts.Review.Exists || status.Git.Dirty {
+		if !status.Artifacts.Review.Exists || status.Artifacts.Review.Stale {
 			actions = append(actions, "run_review_failed")
 		}
 	}
@@ -160,6 +177,26 @@ func nextActions(status *Status) []string {
 		return []string{"no_action_needed"}
 	}
 	return dedupe(actions)
+}
+
+func reviewStale(status *Status) bool {
+	review := status.Artifacts.Review
+	if !review.Exists {
+		return true
+	}
+	if status.Artifacts.Check.Stale || status.Artifacts.Context.Stale {
+		return true
+	}
+	if review.UpdatedAt == nil {
+		return true
+	}
+	if status.Artifacts.Check.UpdatedAt != nil && review.UpdatedAt.Before(*status.Artifacts.Check.UpdatedAt) {
+		return true
+	}
+	if status.Artifacts.Context.UpdatedAt != nil && review.UpdatedAt.Before(*status.Artifacts.Context.UpdatedAt) {
+		return true
+	}
+	return false
 }
 
 type fileInfo struct {

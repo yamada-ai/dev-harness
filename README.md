@@ -145,6 +145,8 @@ Commands are executed sequentially. A failing check does not stop later checks f
 
 `dh status --json` prints the latest artifact state, Git dirty state, LLM settings, and suggested next actions. This is the preferred entry point for coding agents that need to decide whether to run check, context, or review.
 
+Check and context artifacts include Git `head` and `diff_hash` metadata. `dh status --json` marks them stale when they do not match the current repository state. Review output is marked stale when the latest review is older than the current check or context artifact.
+
 Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
 
 ## Context

@@ -2,17 +2,25 @@ package git
 
 import (
 	"bytes"
+	"crypto/sha256"
+	"fmt"
 	"os/exec"
 	"strings"
 )
 
 type Snapshot struct {
+	Head         string   `json:"head"`
 	Branch       string   `json:"branch"`
 	Diff         string   `json:"diff"`
+	DiffHash     string   `json:"diff_hash"`
 	ChangedFiles []string `json:"changed_files"`
 }
 
 func Collect(root string) (Snapshot, error) {
+	head, err := run(root, "rev-parse", "HEAD")
+	if err != nil {
+		head = ""
+	}
 	branch, err := run(root, "rev-parse", "--abbrev-ref", "HEAD")
 	if err != nil {
 		return Snapshot{}, nil
@@ -26,8 +34,10 @@ func Collect(root string) (Snapshot, error) {
 		changed = []string{}
 	}
 	return Snapshot{
+		Head:         strings.TrimSpace(head),
 		Branch:       strings.TrimSpace(branch),
 		Diff:         diff,
+		DiffHash:     diffHash(diff, changed),
 		ChangedFiles: changed,
 	}, nil
 }
@@ -52,6 +62,11 @@ func changedFiles(root string) ([]string, error) {
 		}
 	}
 	return files, nil
+}
+
+func diffHash(diff string, changedFiles []string) string {
+	sum := sha256.Sum256([]byte(diff + "\n--changed-files--\n" + strings.Join(changedFiles, "\n")))
+	return fmt.Sprintf("%x", sum)
 }
 
 func run(root string, args ...string) (string, error) {

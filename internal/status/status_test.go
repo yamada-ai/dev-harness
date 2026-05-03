@@ -18,9 +18,20 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	checkPath := filepath.Join(dir, "last-check.json")
 	contextPath := filepath.Join(dir, "context.json")
 	reviewPath := filepath.Join(dir, "review.md")
+	current := git.Snapshot{
+		Head:         "abc123",
+		Branch:       "main",
+		DiffHash:     "hash123",
+		ChangedFiles: []string{},
+	}
 
 	checkResult := &checks.RunResult{
 		Project: config.ProjectConfig{Name: "app"},
+		Git: checks.GitMetadata{
+			Head:     current.Head,
+			Branch:   current.Branch,
+			DiffHash: current.DiffHash,
+		},
 		Success: false,
 		Checks:  []checks.CheckResult{{Name: "test", Success: false}},
 	}
@@ -30,7 +41,9 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	contextSnapshot := &harnesscontext.Snapshot{
 		Project: config.ProjectConfig{Name: "app"},
 		Git: git.Snapshot{
+			Head:         current.Head,
 			Branch:       "main",
+			DiffHash:     current.DiffHash,
 			ChangedFiles: []string{},
 		},
 		Files: []harnesscontext.FileSnapshot{{Path: "app.go", Content: "package app\n"}},
@@ -41,8 +54,8 @@ func TestArtifactsAndNextActions(t *testing.T) {
 
 	status := &Status{
 		Artifacts: ArtifactStatus{
-			Check:   checkArtifact(checkPath),
-			Context: contextArtifact(contextPath),
+			Check:   checkArtifact(checkPath, current),
+			Context: contextArtifact(contextPath, current),
 			Review:  reviewArtifact(reviewPath),
 		},
 	}
@@ -56,6 +69,36 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	}
 	if !contains(status.NextActions, "run_review_failed") {
 		t.Fatalf("next actions = %#v", status.NextActions)
+	}
+}
+
+func TestCheckArtifactStaleOnHeadMismatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "last-check.json")
+	if err := report.WriteJSON(path, &checks.RunResult{
+		Git:     checks.GitMetadata{Head: "old", DiffHash: "same"},
+		Success: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	artifact := checkArtifact(path, git.Snapshot{Head: "new", DiffHash: "same"})
+	if !artifact.Stale {
+		t.Fatalf("artifact = %+v", artifact)
+	}
+}
+
+func TestContextArtifactStaleOnDiffHashMismatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "context.json")
+	if err := harnesscontext.WriteJSON(path, &harnesscontext.Snapshot{
+		Git:   git.Snapshot{Head: "head", DiffHash: "old"},
+		Files: []harnesscontext.FileSnapshot{},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	artifact := contextArtifact(path, git.Snapshot{Head: "head", DiffHash: "new"})
+	if !artifact.Stale {
+		t.Fatalf("artifact = %+v", artifact)
 	}
 }
 

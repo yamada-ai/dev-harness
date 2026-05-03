@@ -10,6 +10,7 @@ import (
 	"github.com/yamada2/dev-harness/internal/checks"
 	"github.com/yamada2/dev-harness/internal/config"
 	harnesscontext "github.com/yamada2/dev-harness/internal/context"
+	harnessgit "github.com/yamada2/dev-harness/internal/git"
 	"github.com/yamada2/dev-harness/internal/llm"
 	"github.com/yamada2/dev-harness/internal/report"
 	"github.com/yamada2/dev-harness/internal/review"
@@ -98,6 +99,16 @@ func runCheck(args []string) error {
 	}
 
 	result := checks.RunAll(cfg)
+	gitSnapshot, err := harnessgit.Collect(".")
+	if err == nil {
+		result.Git = checks.GitMetadata{
+			Head:              gitSnapshot.Head,
+			Branch:            gitSnapshot.Branch,
+			DiffHash:          gitSnapshot.DiffHash,
+			Dirty:             len(gitSnapshot.ChangedFiles) > 0,
+			ChangedFilesCount: len(gitSnapshot.ChangedFiles),
+		}
+	}
 	if err := os.MkdirAll(filepath.Dir(*statePath), 0o755); err != nil {
 		return err
 	}
