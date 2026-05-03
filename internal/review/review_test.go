@@ -80,3 +80,45 @@ func TestPrepareReportsPromptSize(t *testing.T) {
 		t.Fatalf("prepared = %+v", prepared)
 	}
 }
+
+func TestPrepareRespectsMaxPromptBytes(t *testing.T) {
+	input := Input{
+		Config: &config.Config{
+			Review: config.ReviewConfig{
+				MaxPromptBytes:      1200,
+				MaxDiffBytes:        400,
+				MaxCheckOutputBytes: 300,
+				MaxFileBytes:        250,
+			},
+		},
+		Context: &harnesscontext.Snapshot{
+			Project: config.ProjectConfig{Name: "app", Type: "go"},
+			Git: git.Snapshot{
+				Branch:       "main",
+				Diff:         strings.Repeat("diff line\n", 200),
+				ChangedFiles: []string{"changed.go"},
+			},
+			Files: []harnesscontext.FileSnapshot{
+				{Path: "unchanged.go", Content: strings.Repeat("unchanged\n", 200)},
+				{Path: "changed.go", Content: strings.Repeat("changed\n", 200)},
+			},
+		},
+		CheckResult: &checks.RunResult{
+			Checks: []checks.CheckResult{{
+				Name:     "test",
+				Success:  false,
+				ExitCode: 1,
+				Stdout:   strings.Repeat("stdout\n", 200),
+			}},
+		},
+		FailedOnly: true,
+	}
+
+	prepared := Prepare(input)
+	if prepared.PromptBytes > input.Config.Review.MaxPromptBytes {
+		t.Fatalf("prompt bytes = %d, max = %d", prepared.PromptBytes, input.Config.Review.MaxPromptBytes)
+	}
+	if !strings.Contains(prepared.Prompt, "## changed.go") {
+		t.Fatalf("changed file was not prioritized:\n%s", prepared.Prompt)
+	}
+}

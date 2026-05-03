@@ -13,6 +13,7 @@ type Config struct {
 	Checks  []CheckConfig `yaml:"checks" json:"checks"`
 	Context ContextConfig `yaml:"context" json:"context"`
 	LLM     LLMConfig     `yaml:"llm,omitempty" json:"llm,omitempty"`
+	Review  ReviewConfig  `yaml:"review,omitempty" json:"review,omitempty"`
 }
 
 type ProjectConfig struct {
@@ -37,6 +38,13 @@ type LLMConfig struct {
 	Provider string `yaml:"provider,omitempty" json:"provider,omitempty"`
 	BaseURL  string `yaml:"base_url,omitempty" json:"base_url,omitempty"`
 	Model    string `yaml:"model,omitempty" json:"model,omitempty"`
+}
+
+type ReviewConfig struct {
+	MaxPromptBytes      int `yaml:"max_prompt_bytes,omitempty" json:"max_prompt_bytes,omitempty"`
+	MaxDiffBytes        int `yaml:"max_diff_bytes,omitempty" json:"max_diff_bytes,omitempty"`
+	MaxCheckOutputBytes int `yaml:"max_check_output_bytes,omitempty" json:"max_check_output_bytes,omitempty"`
+	MaxFileBytes        int `yaml:"max_file_bytes,omitempty" json:"max_file_bytes,omitempty"`
 }
 
 func Load(path string) (*Config, error) {
@@ -81,6 +89,18 @@ func (c *Config) Validate() error {
 	if c.LLM.Provider != "" && c.LLM.Provider != "ollama" {
 		return fmt.Errorf("llm.provider %q is not supported in Phase 1", c.LLM.Provider)
 	}
+	if c.Review.MaxPromptBytes < 0 {
+		return fmt.Errorf("review.max_prompt_bytes must be zero or greater")
+	}
+	if c.Review.MaxDiffBytes < 0 {
+		return fmt.Errorf("review.max_diff_bytes must be zero or greater")
+	}
+	if c.Review.MaxCheckOutputBytes < 0 {
+		return fmt.Errorf("review.max_check_output_bytes must be zero or greater")
+	}
+	if c.Review.MaxFileBytes < 0 {
+		return fmt.Errorf("review.max_file_bytes must be zero or greater")
+	}
 	return nil
 }
 
@@ -115,4 +135,10 @@ llm:
   provider: ollama
   base_url: http://localhost:11434
   model: qwen3.5:4b
+
+review:
+  max_prompt_bytes: 30000
+  max_diff_bytes: 10000
+  max_check_output_bytes: 12000
+  max_file_bytes: 8000
 `

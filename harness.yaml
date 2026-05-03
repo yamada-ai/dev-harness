@@ -25,3 +25,9 @@ llm:
   provider: ollama
   base_url: http://localhost:11434
   model: qwen3.5:4b
+
+review:
+  max_prompt_bytes: 30000
+  max_diff_bytes: 10000
+  max_check_output_bytes: 12000
+  max_file_bytes: 8000

@@ -116,6 +116,10 @@ The Phase 1 schema is intentionally small:
 - `llm.provider`: optional LLM provider. Phase 1 supports `ollama`.
 - `llm.base_url`: optional provider URL. Defaults to `http://localhost:11434`.
 - `llm.model`: optional default model name for future LLM commands.
+- `review.max_prompt_bytes`: optional total prompt budget. Defaults to `30000`.
+- `review.max_diff_bytes`: optional diff budget. Defaults to `10000`.
+- `review.max_check_output_bytes`: optional check output budget. Defaults to `12000`.
+- `review.max_file_bytes`: optional per-file content budget. Defaults to `8000`.
 
 Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
 
@@ -164,6 +168,8 @@ dh review --failed --dry-run --prompt-out .harness/review-prompt.md
 ```
 
 This writes the assembled prompt, prints prompt byte and approximate token counts, and skips the LLM call. Review output includes provider, model, prompt size, approximate token count, and selected check count.
+
+Review prompt assembly is budgeted by bytes. Failed check output, changed files, and diff are prioritized over unchanged context files. The default prompt budget is 30 KiB.
 
 ## Reports
 

@@ -3,12 +3,20 @@ package review
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 
 	"github.com/yamada2/dev-harness/internal/checks"
 	"github.com/yamada2/dev-harness/internal/config"
 	harnesscontext "github.com/yamada2/dev-harness/internal/context"
 	"github.com/yamada2/dev-harness/internal/llm"
+)
+
+const (
+	DefaultMaxPromptBytes      = 30_000
+	DefaultMaxDiffBytes        = 10_000
+	DefaultMaxCheckOutputBytes = 12_000
+	DefaultMaxFileBytes        = 8_000
 )
 
 type Input struct {
@@ -82,6 +90,8 @@ func WriteMarkdown(path, content string) error {
 }
 
 func BuildPrompt(input Input, selected []checks.CheckResult) string {
+	budget := resolveBudget(input.Config.Review)
+	builder := newBudgetedBuilder(budget.MaxPromptBytes)
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are reviewing a software change. Focus on concrete bugs, failing checks, regressions, and missing tests.\n")
 	fmt.Fprintf(&b, "Return Markdown. Be concise and actionable.\n\n")
@@ -96,32 +106,38 @@ func BuildPrompt(input Input, selected []checks.CheckResult) string {
 			fmt.Fprintf(&b, "- %s\n", file)
 		}
 	}
+	builder.addRequired(b.String())
 
-	fmt.Fprintf(&b, "\nGit diff:\n```diff\n%s\n```\n", truncate(input.Context.Git.Diff, 60_000))
-	fmt.Fprintf(&b, "\nCheck results:\n")
+	builder.addCapped("\nGit diff:\n```diff\n", input.Context.Git.Diff, "\n```\n", budget.MaxDiffBytes)
+	builder.addRequired("\nCheck results:\n")
 	for _, check := range selected {
+		var checkHeader strings.Builder
 		status := "passed"
 		if !check.Success {
 			status = "failed"
 		}
-		fmt.Fprintf(&b, "\n## %s (%s, exit %d, %s)\n", check.Name, status, check.ExitCode, check.Duration)
+		fmt.Fprintf(&checkHeader, "\n## %s (%s, exit %d, %s)\n", check.Name, status, check.ExitCode, check.Duration)
+		builder.addRequired(checkHeader.String())
 		if check.Stdout != "" {
-			fmt.Fprintf(&b, "\nstdout:\n```text\n%s\n```\n", truncate(check.Stdout, 20_000))
+			builder.addCapped("\nstdout:\n```text\n", tail(check.Stdout, budget.MaxCheckOutputBytes), "\n```\n", budget.MaxCheckOutputBytes)
 		}
 		if check.Stderr != "" {
-			fmt.Fprintf(&b, "\nstderr:\n```text\n%s\n```\n", truncate(check.Stderr, 20_000))
+			builder.addCapped("\nstderr:\n```text\n", tail(check.Stderr, budget.MaxCheckOutputBytes), "\n```\n", budget.MaxCheckOutputBytes)
 		}
 	}
 
-	fmt.Fprintf(&b, "\nRelevant files:\n")
-	for _, file := range input.Context.Files {
-		fmt.Fprintf(&b, "\n## %s", file.Path)
+	builder.addRequired("\nRelevant files:\n")
+	for _, file := range orderedFiles(input.Context.Files, input.Context.Git.ChangedFiles) {
+		header := fmt.Sprintf("\n## %s", file.Path)
 		if file.Truncated {
-			fmt.Fprintf(&b, " (truncated)")
+			header += " (context truncated)"
 		}
-		fmt.Fprintf(&b, "\n```text\n%s\n```\n", truncate(file.Content, 40_000))
+		header += "\n```text\n"
+		if !builder.addCapped(header, file.Content, "\n```\n", budget.MaxFileBytes) {
+			break
+		}
 	}
-	return b.String()
+	return builder.String()
 }
 
 func selectedChecks(result *checks.RunResult, failedOnly bool) []checks.CheckResult {
@@ -143,6 +159,119 @@ func truncate(value string, max int) string {
 		return value
 	}
 	return value[:max] + "\n... truncated ..."
+}
+
+type reviewBudget struct {
+	MaxPromptBytes      int
+	MaxDiffBytes        int
+	MaxCheckOutputBytes int
+	MaxFileBytes        int
+}
+
+func resolveBudget(cfg config.ReviewConfig) reviewBudget {
+	budget := reviewBudget{
+		MaxPromptBytes:      cfg.MaxPromptBytes,
+		MaxDiffBytes:        cfg.MaxDiffBytes,
+		MaxCheckOutputBytes: cfg.MaxCheckOutputBytes,
+		MaxFileBytes:        cfg.MaxFileBytes,
+	}
+	if budget.MaxPromptBytes == 0 {
+		budget.MaxPromptBytes = DefaultMaxPromptBytes
+	}
+	if budget.MaxDiffBytes == 0 {
+		budget.MaxDiffBytes = DefaultMaxDiffBytes
+	}
+	if budget.MaxCheckOutputBytes == 0 {
+		budget.MaxCheckOutputBytes = DefaultMaxCheckOutputBytes
+	}
+	if budget.MaxFileBytes == 0 {
+		budget.MaxFileBytes = DefaultMaxFileBytes
+	}
+	return budget
+}
+
+type budgetedBuilder struct {
+	max int
+	b   strings.Builder
+}
+
+func newBudgetedBuilder(max int) *budgetedBuilder {
+	return &budgetedBuilder{max: max}
+}
+
+func (b *budgetedBuilder) String() string {
+	return b.b.String()
+}
+
+func (b *budgetedBuilder) remaining() int {
+	return b.max - b.b.Len()
+}
+
+func (b *budgetedBuilder) addRequired(value string) bool {
+	if b.remaining() <= 0 {
+		return false
+	}
+	b.b.WriteString(fit(value, b.remaining()))
+	return len(value) <= b.remaining()
+}
+
+func (b *budgetedBuilder) addCapped(prefix, value, suffix string, maxValueBytes int) bool {
+	if b.remaining() <= len(prefix)+len(suffix) {
+		return false
+	}
+	b.b.WriteString(prefix)
+	available := b.remaining() - len(suffix)
+	if available <= 0 {
+		return false
+	}
+	limit := maxValueBytes
+	if limit > available {
+		limit = available
+	}
+	truncated := len(value) > limit
+	b.b.WriteString(fit(value, limit))
+	if truncated && b.remaining() > len(suffix) {
+		b.b.WriteString(fit("\n... truncated ...", b.remaining()-len(suffix)))
+	}
+	if b.remaining() < len(suffix) {
+		return false
+	}
+	b.b.WriteString(suffix)
+	return true
+}
+
+func fit(value string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if len(value) <= max {
+		return value
+	}
+	return value[:max]
+}
+
+func tail(value string, max int) string {
+	if max <= 0 || len(value) <= max {
+		return value
+	}
+	return "... truncated head ...\n" + value[len(value)-max:]
+}
+
+func orderedFiles(files []harnesscontext.FileSnapshot, changedFiles []string) []harnesscontext.FileSnapshot {
+	changed := map[string]bool{}
+	for _, file := range changedFiles {
+		changed[file] = true
+	}
+	out := append([]harnesscontext.FileSnapshot(nil), files...)
+	sort.SliceStable(out, func(i, j int) bool {
+		leftChanged := changed[out[i].Path]
+		rightChanged := changed[out[j].Path]
+		if leftChanged != rightChanged {
+			return leftChanged
+		}
+		return out[i].Path < out[j].Path
+	})
+	return out
 }
 
 func approxTokens(value string) int {
