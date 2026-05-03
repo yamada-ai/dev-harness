@@ -1,26 +1,55 @@
 # dev-harness
 
-`dev-harness` is a project-local control plane for coding agents, local LLMs, CI, and human CLI workflows. It exposes deterministic, machine-readable project state, checks, context, and failure signals that tools such as Codex, Claude, Gemini, Cursor, and CI can share.
+**dev-harness is a local-first quality control plane for coding agents.**
+
+It turns project checks, git state, context, failures, and reviews into deterministic, machine-readable artifacts that coding agents (Codex, Claude, Gemini, Cursor), CI pipelines, and humans share without translation.
 
 The command name is `dh`.
 
-This is not intended to become an all-purpose AI reviewer or autonomous coding agent. The CLI is the control surface around development work: it runs checks, captures observable results, summarizes failures, and writes artifacts that humans, CI jobs, and agent integrations can consume safely.
+## What it is — and what it is not
 
-## Phase 1 Scope
+`dh` sits beside the coding agent, not in front of it. It does not run the agent, orchestrate workflows, or compete on review intelligence.
 
-Phase 1 prioritizes practical local use:
+| Tool | Role |
+|---|---|
+| Archon | AI coding workflow engine — plan → implement → validate → PR |
+| harness.lol | Unified execution interface for agent CLIs |
+| Claude Agent SDK | SDK for building agents |
+| **dev-harness** | Quality control plane: turns checks, git state, context, and failures into deterministic artifacts that agents and CI can read |
 
-- `dh init` creates a `harness.yaml` starter config.
-- `dh check` reads `harness.yaml`, runs configured checks, captures `stdout`, `stderr`, exit code, and duration, then stores the latest result in `.harness/last-check.json`.
-- `dh context` captures a project snapshot for future review and LLM workflows.
-- `dh report` reads the latest check result and writes `reports/harness-report.json` plus `reports/harness-report.md`.
-- `dh review --failed` sends failed checks plus context to the configured LLM and writes `.harness/review.md`.
-- `dh summarize-failure --json` compresses failed check output into deterministic JSON for agents.
-- `dh llm ping` checks connectivity to a configured local LLM provider.
+`dh` is the layer that makes your existing quality gates legible to AI agents. It does not replace them.
 
-The implementation is a single Go CLI. Configuration is YAML. SDKs, plugin systems, IRs, web UI, and full LLM workflows are intentionally out of scope for the MVP.
+## How it fits in the agent loop
 
-## Install From Source
+```
+agent implements
+    ↓
+dh check --json          # run tests/lint/typecheck, capture result
+    ↓
+dh summarize-failure --json   # compress failures without calling LLM
+    ↓
+dh context --summary     # observe project state
+    ↓
+dh status --json         # decide next action
+    ↓
+dh review --failed       # optional: LLM review of failures
+```
+
+Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing.
+
+## Design principles
+
+**Deterministic first.** Tests, lint, typecheck, and git state are resolved mechanically before any LLM is invoked. `dh summarize-failure --json` extracts evidence and likely files from check output without calling a model.
+
+**Agent-readable.** JSON over Markdown. Core agent-facing commands (`check`, `summarize-failure`, `status`) expose `--json` flags. `dh context` uses `--summary` for lightweight output. The artifact schema is stable and versioned.
+
+**Provider-neutral.** No dependency on a specific agent SDK. Codex, Claude Code, Gemini, Cursor, and CI scripts all read the same `.harness/` artifacts.
+
+**Local-first, repo-local.** Each repository carries its own `harness.yaml`. Quality gates are explicit and version-controlled alongside the code they guard.
+
+**Provenance and staleness.** Check and context artifacts record the git `HEAD` and diff hash at the time they were written. `dh status --json` marks them stale when the repository has moved on, and marks the review stale when it predates the latest check or context artifact.
+
+## Install
 
 ```sh
 go install ./cmd/dh
@@ -34,17 +63,15 @@ go run ./cmd/dh --help
 
 ## Quick Start
 
-Create a config:
-
 ```sh
 dh init
 ```
 
-Edit `harness.yaml`:
+Edit the generated `harness.yaml`:
 
 ```yaml
 project:
-  name: sample-project
+  name: my-project
   type: generic
 
 checks:
@@ -53,7 +80,7 @@ checks:
     timeout_seconds: 300
   - name: lint
     command: npm run lint
-    timeout_seconds: 300
+    timeout_seconds: 60
 
 context:
   include:
@@ -62,182 +89,124 @@ context:
   exclude:
     - node_modules/**
     - dist/**
+    - .env
+    - "**/*.pem"
+    - "**/*.key"
 ```
 
-Run checks:
+> **Security note:** `dh context` captures file contents matched by `context.include`. Always exclude secret files — `.env`, credential files, private keys — using `context.exclude`. See the security section below.
 
-```sh
-dh check
-```
+## Commands
 
-Print machine-readable check results:
+### `dh check [--json]`
 
-```sh
-dh check --json
-```
+Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr, exit code, and duration. Writes `.harness/last-check.json`. Exits non-zero when any check fails.
 
-Capture project context:
+`--json` prints the result to stdout in addition to writing the file. Use this in CI and agent integrations.
 
-```sh
-dh context
-```
+### `dh summarize-failure --json`
 
-Print a lightweight context summary for agents:
+Reads `.harness/last-check.json` and `.harness/context.json`. Extracts failed checks, evidence lines, output tails, and likely affected files — without calling an LLM. This is the preferred failure signal for agents deciding where to inspect or edit next.
 
-```sh
-dh context --summary
-```
+### `dh context [--summary]`
 
-Inspect the current harness state:
+Captures a project snapshot to `.harness/context.json`: project metadata, git branch, diff against HEAD, changed files, and contents of files matched by `context.include`.
 
-```sh
-dh status --json
-```
-
-Summarize failed checks for agents:
-
-```sh
-dh summarize-failure --json
-```
-
-Write reports:
-
-```sh
-dh report
-```
-
-Review failed checks with the local LLM:
-
-```sh
-dh review --failed
-```
-
-Inspect the exact prompt without calling the LLM:
-
-```sh
-dh review --failed --dry-run --prompt-out .harness/review-prompt.md
-```
-
-Check the local LLM endpoint:
-
-```sh
-dh llm ping
-```
-
-## Config Schema
-
-The Phase 1 schema is intentionally small:
-
-- `project.name`: required project display name.
-- `project.type`: optional project type label.
-- `checks`: required list of checks.
-- `checks[].name`: required unique check name.
-- `checks[].command`: required shell command.
-- `checks[].timeout_seconds`: optional timeout. Defaults to 300 seconds.
-- `checks[].working_dir`: optional command working directory.
-- `checks[].env`: optional map of environment variables.
-- `context.include`: optional glob-like paths to include in `dh context`.
-- `context.exclude`: optional glob-like paths to exclude from `dh context`.
-- `llm.provider`: optional LLM provider. Phase 1 supports `ollama`.
-- `llm.base_url`: optional provider URL. Defaults to `http://localhost:11434`.
-- `llm.model`: optional default model name for future LLM commands.
-- `review.max_prompt_bytes`: optional total prompt budget. Defaults to `30000`.
-- `review.max_diff_bytes`: optional diff budget. Defaults to `10000`.
-- `review.max_check_output_bytes`: optional check output budget. Defaults to `12000`.
-- `review.max_file_bytes`: optional per-file content budget. Defaults to `8000`.
-
-Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
-
-`dh check --json` prints the same check result model written to `.harness/last-check.json`, making it suitable for CI and agent callers.
-
-`dh status --json` prints the latest artifact state, Git dirty state, LLM settings, and suggested next actions. This is the preferred entry point for coding agents that need to decide whether to run check, context, or review.
-
-Check and context artifacts include Git `head` and `diff_hash` metadata. `dh status --json` marks them stale when they do not match the current repository state. Review output is marked stale when the latest review is older than the current check or context artifact.
-
-`dh summarize-failure --json` reads `.harness/last-check.json` and, when available, `.harness/context.json`. It extracts failed checks, important evidence lines, output tails, and likely files without calling an LLM. This is the preferred input for agents that need to decide where to inspect or edit next.
-
-Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
-
-## Context
-
-`dh context` writes:
-
-```text
-.harness/context.json
-```
-
-The context snapshot is the stable input layer for later commands such as `dh review`, `dh fix`, or test suggestion workflows. It currently contains:
-
-- project metadata
-- current Git branch
-- Git diff against `HEAD`
-- changed and untracked files
-- files matched by `context.include` and filtered by `context.exclude`
-
-File contents are capped at 200 KiB per file and marked with `truncated: true` when capped. This keeps the snapshot usable before a more explicit token budget and secret redaction layer exists.
-
-`dh context --summary` updates `.harness/context.json` and prints lightweight JSON to stdout:
+`--summary` also prints lightweight JSON to stdout:
 
 ```json
 {
-  "project": "dev-harness",
+  "project": "my-project",
   "branch": "main",
-  "changed_files_count": 0,
+  "changed_files_count": 3,
   "files_count": 17,
-  "diff_bytes": 0,
+  "diff_bytes": 1240,
   "context_bytes": 47231,
   "truncated_files": []
 }
 ```
 
-## Review
+### `dh status --json`
 
-`dh review --failed` reads:
+Prints current artifact state, git dirty state, LLM settings, and suggested next actions. This is the recommended entry point for agents that need to decide whether to run `check`, `context`, or `review`.
 
-```text
-harness.yaml
-.harness/context.json
-.harness/last-check.json
+Artifacts are marked stale when their recorded git `HEAD` or diff hash does not match the current repository state.
+
+### `dh review --failed [--dry-run] [--prompt-out <path>]`
+
+Reads failed checks, git diff, changed files, and context files. Assembles a prompt within the configured byte budget and sends it to the local LLM. Writes output to `.harness/review.md`.
+
+Use `--dry-run --prompt-out .harness/review-prompt.md` to inspect the assembled prompt without calling the LLM.
+
+### `dh report`
+
+Reads `.harness/last-check.json` and writes:
+
+- `reports/harness-report.json` — for automation and CI artifact storage
+- `reports/harness-report.md` — for humans and pull request comments
+
+### `dh llm ping`
+
+Checks connectivity to the configured local LLM provider.
+
+## Config schema
+
+```yaml
+project:
+  name: string          # required
+  type: string          # optional label
+
+checks:
+  - name: string        # required, unique
+    command: string     # required shell command
+    timeout_seconds: int       # default 300
+    working_dir: string        # optional
+    env:                       # optional key/value map
+      KEY: value
+
+context:
+  include: [glob, ...]  # files to capture
+  exclude: [glob, ...]  # files to skip (use for secrets)
+
+llm:
+  provider: ollama      # default
+  base_url: string      # default http://localhost:11434
+  model: string
+
+review:
+  max_prompt_bytes: int        # default 30000
+  max_diff_bytes: int          # default 10000
+  max_check_output_bytes: int  # default 12000
+  max_file_bytes: int          # default 8000
 ```
 
-It extracts failed checks, adds the Git diff, changed files, and context files, then sends the assembled prompt to Ollama `/api/generate`. The output is written to:
+## Security: secret redaction
 
-```text
-.harness/review.md
+`dh context` captures file contents and `dh review` forwards them to an LLM. If `context.include` matches files containing secrets — `.env`, tokens, private keys — those secrets will be written to `.harness/context.json` and may be sent to a local or remote LLM.
+
+**Always set `context.exclude` before running `dh context` on a real project.**
+
+Recommended baseline:
+
+```yaml
+context:
+  exclude:
+    - .env
+    - .env.*
+    - "**/*.pem"
+    - "**/*.key"
+    - "**/*.p12"
+    - "**/credentials*"
+    - "**/secrets*"
+    - node_modules/**
+    - .git/**
 ```
 
-If there are no failed checks, `dh review --failed` writes a short Markdown note and does not call the LLM.
+A built-in redaction layer with pattern matching for common secret formats (`API_KEY=`, `TOKEN=`, `-----BEGIN`) is on the roadmap.
 
-For debugging review quality, use:
+## Repository layout
 
-```sh
-dh review --failed --dry-run --prompt-out .harness/review-prompt.md
 ```
-
-This writes the assembled prompt, prints prompt byte and approximate token counts, and skips the LLM call. Review output includes provider, model, prompt size, approximate token count, and selected check count.
-
-Review prompt assembly is budgeted by bytes. Failed check output, changed files, and diff are prioritized over unchanged context files. The default prompt budget is 30 KiB.
-
-## Reports
-
-`dh check` writes the latest raw result to:
-
-```text
-.harness/last-check.json
-```
-
-`dh report` writes:
-
-```text
-reports/harness-report.json
-reports/harness-report.md
-```
-
-The JSON report is intended for automation. The Markdown report is intended for humans and pull request comments.
-
-## Repository Layout
-
-```text
 cmd/dh/              CLI entry point
 internal/config/     YAML config loading and validation
 internal/checks/     check execution and output capture
@@ -250,24 +219,21 @@ examples/            sample harness configs
 reports/             generated report output
 ```
 
-## Future Phases
+## Roadmap
 
-Likely next steps:
+Next:
 
-- context bundle generation from `context.include` and `context.exclude`
-- git diff and changed-file awareness
-- CI-oriented output modes
-- review prompt/report templates
-- provider interfaces for local LLMs such as Ollama
-- adapter or plugin boundaries after real usage patterns are clear
-- TypeScript SDK or config DSL only after the YAML schema stabilizes
+- `dh agent-brief --json` — single unified JSON aggregating status, check summary, context summary, failure summary, and next actions; the recommended first call for any coding agent integration
+- Secret redaction — pattern-based scrubbing of known secret formats before context capture and prompt assembly
+- `dh doctor` — validate config, check for common misconfigurations, warn on missing excludes
+- Check profiles — `fast` vs `full` profiles in `harness.yaml` for agent iteration loops vs CI gates
+- CI artifact mode — structured output suitable for GitHub Actions annotations and artifact upload
 
-Not planned for Phase 1:
+Not planned:
 
-- advanced IR
-- static analysis engines
-- automatic test generation
-- multi-agent orchestration
-- web UI
-- complex plugin sandboxing
-- TypeScript SDK
+- Workflow orchestration (plan → implement → PR loops)
+- Agent runner or unified agent CLI
+- Competing on LLM review quality
+- Automatic fix loops
+- Web UI
+- Plugin sandboxing
