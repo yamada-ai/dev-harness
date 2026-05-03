@@ -12,6 +12,7 @@ Phase 1 prioritizes practical local use:
 
 - `dh init` creates a `harness.yaml` starter config.
 - `dh check` reads `harness.yaml`, runs configured checks, captures `stdout`, `stderr`, exit code, and duration, then stores the latest result in `.harness/last-check.json`.
+- `dh context` captures a project snapshot for future review and LLM workflows.
 - `dh report` reads the latest check result and writes `reports/harness-report.json` plus `reports/harness-report.md`.
 - `dh llm ping` checks connectivity to a configured local LLM provider.
 
@@ -67,6 +68,12 @@ Run checks:
 dh check
 ```
 
+Capture project context:
+
+```sh
+dh context
+```
+
 Write reports:
 
 ```sh
@@ -91,8 +98,8 @@ The Phase 1 schema is intentionally small:
 - `checks[].timeout_seconds`: optional timeout. Defaults to 300 seconds.
 - `checks[].working_dir`: optional command working directory.
 - `checks[].env`: optional map of environment variables.
-- `context.include`: optional glob-like paths reserved for future context collection.
-- `context.exclude`: optional glob-like paths reserved for future context collection.
+- `context.include`: optional glob-like paths to include in `dh context`.
+- `context.exclude`: optional glob-like paths to exclude from `dh context`.
 - `llm.provider`: optional LLM provider. Phase 1 supports `ollama`.
 - `llm.base_url`: optional provider URL. Defaults to `http://localhost:11434`.
 - `llm.model`: optional default model name for future LLM commands.
@@ -100,6 +107,24 @@ The Phase 1 schema is intentionally small:
 Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
 
 Phase 1 only pings the provider and lists installed Ollama models. It does not send code context to a model or perform AI review.
+
+## Context
+
+`dh context` writes:
+
+```text
+.harness/context.json
+```
+
+The context snapshot is the stable input layer for later commands such as `dh review`, `dh fix`, or test suggestion workflows. It currently contains:
+
+- project metadata
+- current Git branch
+- Git diff against `HEAD`
+- changed and untracked files
+- files matched by `context.include` and filtered by `context.exclude`
+
+File contents are capped at 200 KiB per file and marked with `truncated: true` when capped. This keeps the snapshot usable before a more explicit token budget and secret redaction layer exists.
 
 ## Reports
 
@@ -125,8 +150,8 @@ cmd/dh/              CLI entry point
 internal/config/     YAML config loading and validation
 internal/checks/     check execution and output capture
 internal/report/     JSON and Markdown report writers
-internal/context/    future context collection boundary
-internal/git/        future git metadata boundary
+internal/context/    project context snapshot generation
+internal/git/        branch, diff, and changed-file collection
 internal/llm/        local LLM provider connectivity
 examples/            sample harness configs
 reports/             generated report output

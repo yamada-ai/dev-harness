@@ -9,14 +9,16 @@ import (
 
 	"github.com/yamada2/dev-harness/internal/checks"
 	"github.com/yamada2/dev-harness/internal/config"
+	harnesscontext "github.com/yamada2/dev-harness/internal/context"
 	"github.com/yamada2/dev-harness/internal/llm"
 	"github.com/yamada2/dev-harness/internal/report"
 )
 
 const (
-	defaultConfigPath = "harness.yaml"
-	defaultStatePath  = ".harness/last-check.json"
-	defaultReportsDir = "reports"
+	defaultConfigPath  = "harness.yaml"
+	defaultStatePath   = ".harness/last-check.json"
+	defaultContextPath = ".harness/context.json"
+	defaultReportsDir  = "reports"
 )
 
 func main() {
@@ -37,6 +39,8 @@ func run(args []string) error {
 		return runInit(args[1:])
 	case "check":
 		return runCheck(args[1:])
+	case "context":
+		return runContext(args[1:])
 	case "report":
 		return runReport(args[1:])
 	case "llm":
@@ -97,6 +101,36 @@ func runCheck(args []string) error {
 	if !result.Success {
 		return fmt.Errorf("one or more checks failed")
 	}
+	return nil
+}
+
+func runContext(args []string) error {
+	fs := flag.NewFlagSet("context", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", defaultConfigPath, "config file to read")
+	outPath := fs.String("out", defaultContextPath, "path to write context JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	snapshot, err := harnesscontext.Collect(".", cfg)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
+		return err
+	}
+	if err := harnesscontext.WriteJSON(*outPath, snapshot); err != nil {
+		return err
+	}
+
+	fmt.Printf("wrote %s\n", *outPath)
+	fmt.Printf("files: %d\n", len(snapshot.Files))
+	fmt.Printf("changed_files: %d\n", len(snapshot.Git.ChangedFiles))
 	return nil
 }
 
@@ -180,6 +214,7 @@ func printUsage() {
 Usage:
   dh init [-config harness.yaml] [-force]
   dh check [-config harness.yaml] [-state .harness/last-check.json]
+  dh context [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
   dh llm ping [-config harness.yaml]`)
 }
