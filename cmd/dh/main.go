@@ -15,6 +15,7 @@ import (
 	"github.com/yamada2/dev-harness/internal/report"
 	"github.com/yamada2/dev-harness/internal/review"
 	"github.com/yamada2/dev-harness/internal/status"
+	"github.com/yamada2/dev-harness/internal/summarize"
 )
 
 const (
@@ -51,6 +52,8 @@ func run(args []string) error {
 		return runReview(args[1:])
 	case "status":
 		return runStatus(args[1:])
+	case "summarize-failure":
+		return runSummarizeFailure(args[1:])
 	case "llm":
 		return runLLM(args[1:])
 	case "help", "-h", "--help":
@@ -274,6 +277,37 @@ func runReport(args []string) error {
 	return nil
 }
 
+func runSummarizeFailure(args []string) error {
+	fs := flag.NewFlagSet("summarize-failure", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	statePath := fs.String("state", defaultStatePath, "latest check result JSON to read")
+	contextPath := fs.String("context", defaultContextPath, "context JSON to read")
+	jsonOutput := fs.Bool("json", false, "print failure summary JSON to stdout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	result, err := report.ReadJSON(*statePath)
+	if err != nil {
+		return err
+	}
+	var contextSnapshot *harnesscontext.Snapshot
+	if snapshot, err := harnesscontext.ReadJSON(*contextPath); err == nil {
+		contextSnapshot = snapshot
+	}
+	summary := summarize.Build(result, contextSnapshot)
+	data, err := summarize.MarshalJSON(summary)
+	if err != nil {
+		return err
+	}
+	if *jsonOutput {
+		fmt.Print(string(data))
+		return nil
+	}
+	fmt.Print(string(data))
+	return nil
+}
+
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ContinueOnError)
 	fs.SetOutput(os.Stderr)
@@ -364,5 +398,6 @@ Usage:
   dh report [-input .harness/last-check.json] [-out reports]
   dh review [--failed] [--dry-run] [-prompt-out .harness/review-prompt.md] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
   dh status --json [-config harness.yaml]
+  dh summarize-failure --json [-state .harness/last-check.json] [-context .harness/context.json]
   dh llm ping [-config harness.yaml]`)
 }

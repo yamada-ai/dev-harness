@@ -1,10 +1,10 @@
 # dev-harness
 
-`dev-harness` is a small harness CLI for connecting AI coding agents, local LLMs, CI, and human CLI workflows to project-specific checks, constraints, context, and review steps.
+`dev-harness` is a project-local control plane for coding agents, local LLMs, CI, and human CLI workflows. It exposes deterministic, machine-readable project state, checks, context, and failure signals that tools such as Codex, Claude, Gemini, Cursor, and CI can share.
 
 The command name is `dh`.
 
-This is not intended to become an all-purpose AI development agent. The CLI is the control surface around development work: it runs checks, captures observable results, and writes reports that humans, CI jobs, and future agent integrations can consume.
+This is not intended to become an all-purpose AI reviewer or autonomous coding agent. The CLI is the control surface around development work: it runs checks, captures observable results, summarizes failures, and writes artifacts that humans, CI jobs, and agent integrations can consume safely.
 
 ## Phase 1 Scope
 
@@ -15,6 +15,7 @@ Phase 1 prioritizes practical local use:
 - `dh context` captures a project snapshot for future review and LLM workflows.
 - `dh report` reads the latest check result and writes `reports/harness-report.json` plus `reports/harness-report.md`.
 - `dh review --failed` sends failed checks plus context to the configured LLM and writes `.harness/review.md`.
+- `dh summarize-failure --json` compresses failed check output into deterministic JSON for agents.
 - `dh llm ping` checks connectivity to a configured local LLM provider.
 
 The implementation is a single Go CLI. Configuration is YAML. SDKs, plugin systems, IRs, web UI, and full LLM workflows are intentionally out of scope for the MVP.
@@ -93,6 +94,12 @@ Inspect the current harness state:
 dh status --json
 ```
 
+Summarize failed checks for agents:
+
+```sh
+dh summarize-failure --json
+```
+
 Write reports:
 
 ```sh
@@ -146,6 +153,8 @@ Commands are executed sequentially. A failing check does not stop later checks f
 `dh status --json` prints the latest artifact state, Git dirty state, LLM settings, and suggested next actions. This is the preferred entry point for coding agents that need to decide whether to run check, context, or review.
 
 Check and context artifacts include Git `head` and `diff_hash` metadata. `dh status --json` marks them stale when they do not match the current repository state. Review output is marked stale when the latest review is older than the current check or context artifact.
+
+`dh summarize-failure --json` reads `.harness/last-check.json` and, when available, `.harness/context.json`. It extracts failed checks, important evidence lines, output tails, and likely files without calling an LLM. This is the preferred input for agents that need to decide where to inspect or edit next.
 
 Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
 
