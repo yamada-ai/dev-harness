@@ -122,6 +122,7 @@ func runContext(args []string) error {
 	fs.SetOutput(os.Stderr)
 	configPath := fs.String("config", defaultConfigPath, "config file to read")
 	outPath := fs.String("out", defaultContextPath, "path to write context JSON")
+	summaryOutput := fs.Bool("summary", false, "print context summary JSON to stdout")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -139,6 +140,15 @@ func runContext(args []string) error {
 	}
 	if err := harnesscontext.WriteJSON(*outPath, snapshot); err != nil {
 		return err
+	}
+
+	if *summaryOutput {
+		data, err := harnesscontext.MarshalSummaryJSON(snapshot)
+		if err != nil {
+			return err
+		}
+		fmt.Print(string(data))
+		return nil
 	}
 
 	fmt.Printf("wrote %s\n", *outPath)
@@ -299,7 +309,7 @@ func printUsage() {
 Usage:
   dh init [-config harness.yaml] [-force]
   dh check [--json] [-config harness.yaml] [-state .harness/last-check.json]
-  dh context [-config harness.yaml] [-out .harness/context.json]
+  dh context [--summary] [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
   dh review [--failed] [--dry-run] [-prompt-out .harness/review-prompt.md] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
   dh llm ping [-config harness.yaml]`)

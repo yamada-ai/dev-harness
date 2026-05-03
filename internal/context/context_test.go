@@ -1,11 +1,13 @@
 package context
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/yamada2/dev-harness/internal/config"
+	"github.com/yamada2/dev-harness/internal/git"
 )
 
 func TestMatchingPathsAppliesIncludeAndExclude(t *testing.T) {
@@ -47,6 +49,55 @@ func TestReadFileSnapshotTruncatesLargeFiles(t *testing.T) {
 	}
 	if file.Content != "abc" {
 		t.Fatalf("content = %q", file.Content)
+	}
+}
+
+func TestNewSummary(t *testing.T) {
+	summary := NewSummary(&Snapshot{
+		Project: config.ProjectConfig{Name: "app"},
+		Git: git.Snapshot{
+			Branch:       "main",
+			Diff:         "abc",
+			ChangedFiles: []string{"a.go"},
+		},
+		Files: []FileSnapshot{
+			{Path: "a.go", Content: "hello"},
+			{Path: "b.go", Content: "world", Truncated: true},
+		},
+	})
+
+	if summary.Project != "app" {
+		t.Fatalf("project = %q", summary.Project)
+	}
+	if summary.ChangedFilesCount != 1 || summary.FilesCount != 2 {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if summary.DiffBytes != 3 || summary.ContextBytes != 10 {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if len(summary.TruncatedFiles) != 1 || summary.TruncatedFiles[0] != "b.go" {
+		t.Fatalf("truncated files = %#v", summary.TruncatedFiles)
+	}
+}
+
+func TestMarshalSummaryJSON(t *testing.T) {
+	data, err := MarshalSummaryJSON(&Snapshot{
+		Project: config.ProjectConfig{Name: "app"},
+		Git:     git.Snapshot{ChangedFiles: []string{}},
+		Files:   []FileSnapshot{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var summary Summary
+	if err := json.Unmarshal(data, &summary); err != nil {
+		t.Fatal(err)
+	}
+	if summary.Project != "app" {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if summary.TruncatedFiles == nil {
+		t.Fatal("expected truncated_files to be []")
 	}
 }
 

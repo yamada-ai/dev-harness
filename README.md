@@ -81,6 +81,12 @@ Capture project context:
 dh context
 ```
 
+Print a lightweight context summary for agents:
+
+```sh
+dh context --summary
+```
+
 Write reports:
 
 ```sh
@@ -150,6 +156,20 @@ The context snapshot is the stable input layer for later commands such as `dh re
 - files matched by `context.include` and filtered by `context.exclude`
 
 File contents are capped at 200 KiB per file and marked with `truncated: true` when capped. This keeps the snapshot usable before a more explicit token budget and secret redaction layer exists.
+
+`dh context --summary` updates `.harness/context.json` and prints lightweight JSON to stdout:
+
+```json
+{
+  "project": "dev-harness",
+  "branch": "main",
+  "changed_files_count": 0,
+  "files_count": 17,
+  "diff_bytes": 0,
+  "context_bytes": 47231,
+  "truncated_files": []
+}
+```
 
 ## Review
 

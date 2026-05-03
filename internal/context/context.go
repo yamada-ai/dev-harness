@@ -30,6 +30,16 @@ type FileSnapshot struct {
 	Content   string `json:"content"`
 }
 
+type Summary struct {
+	Project           string   `json:"project"`
+	Branch            string   `json:"branch"`
+	ChangedFilesCount int      `json:"changed_files_count"`
+	FilesCount        int      `json:"files_count"`
+	DiffBytes         int      `json:"diff_bytes"`
+	ContextBytes      int      `json:"context_bytes"`
+	TruncatedFiles    []string `json:"truncated_files"`
+}
+
 func Collect(root string, cfg *config.Config) (*Snapshot, error) {
 	gitSnapshot, err := git.Collect(root)
 	if err != nil {
@@ -54,6 +64,35 @@ func WriteJSON(path string, snapshot *Snapshot) error {
 	}
 	data = append(data, '\n')
 	return os.WriteFile(path, data, 0o644)
+}
+
+func MarshalSummaryJSON(snapshot *Snapshot) ([]byte, error) {
+	data, err := json.MarshalIndent(NewSummary(snapshot), "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	data = append(data, '\n')
+	return data, nil
+}
+
+func NewSummary(snapshot *Snapshot) Summary {
+	truncated := []string{}
+	contextBytes := 0
+	for _, file := range snapshot.Files {
+		contextBytes += len(file.Content)
+		if file.Truncated {
+			truncated = append(truncated, file.Path)
+		}
+	}
+	return Summary{
+		Project:           snapshot.Project.Name,
+		Branch:            snapshot.Git.Branch,
+		ChangedFilesCount: len(snapshot.Git.ChangedFiles),
+		FilesCount:        len(snapshot.Files),
+		DiffBytes:         len(snapshot.Git.Diff),
+		ContextBytes:      contextBytes,
+		TruncatedFiles:    truncated,
+	}
 }
 
 func ReadJSON(path string) (*Snapshot, error) {
