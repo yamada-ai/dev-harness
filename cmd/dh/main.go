@@ -200,17 +200,6 @@ func runReview(args []string) error {
 			return err
 		}
 	}
-	if *dryRun || !prepared.SkippedLLM {
-		if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
-			return err
-		}
-		if err := review.WriteMarkdown(*outPath, content); err != nil {
-			return err
-		}
-		fmt.Printf("wrote %s\n", *outPath)
-		return nil
-	}
-
 	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
 		return err
 	}
