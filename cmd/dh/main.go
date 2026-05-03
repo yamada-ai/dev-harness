@@ -13,6 +13,7 @@ import (
 	"github.com/yamada2/dev-harness/internal/llm"
 	"github.com/yamada2/dev-harness/internal/report"
 	"github.com/yamada2/dev-harness/internal/review"
+	"github.com/yamada2/dev-harness/internal/status"
 )
 
 const (
@@ -47,6 +48,8 @@ func run(args []string) error {
 		return runReport(args[1:])
 	case "review":
 		return runReview(args[1:])
+	case "status":
+		return runStatus(args[1:])
 	case "llm":
 		return runLLM(args[1:])
 	case "help", "-h", "--help":
@@ -260,6 +263,43 @@ func runReport(args []string) error {
 	return nil
 }
 
+func runStatus(args []string) error {
+	fs := flag.NewFlagSet("status", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", defaultConfigPath, "config file to read")
+	checkPath := fs.String("check", defaultStatePath, "latest check result JSON to read")
+	contextPath := fs.String("context", defaultContextPath, "context JSON to read")
+	reviewPath := fs.String("review", defaultReviewPath, "review Markdown to inspect")
+	jsonOutput := fs.Bool("json", false, "print status JSON to stdout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	result, err := status.Collect(".", cfg, status.Paths{
+		Config:  *configPath,
+		Check:   *checkPath,
+		Context: *contextPath,
+		Review:  *reviewPath,
+	})
+	if err != nil {
+		return err
+	}
+	data, err := status.MarshalJSON(result)
+	if err != nil {
+		return err
+	}
+	if *jsonOutput {
+		fmt.Print(string(data))
+		return nil
+	}
+	fmt.Print(string(data))
+	return nil
+}
+
 func runLLM(args []string) error {
 	if len(args) == 0 {
 		return fmt.Errorf("missing llm subcommand")
@@ -312,5 +352,6 @@ Usage:
   dh context [--summary] [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
   dh review [--failed] [--dry-run] [-prompt-out .harness/review-prompt.md] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
+  dh status --json [-config harness.yaml]
   dh llm ping [-config harness.yaml]`)
 }

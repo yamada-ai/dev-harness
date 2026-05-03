@@ -1,0 +1,112 @@
+package status
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/yamada2/dev-harness/internal/checks"
+	"github.com/yamada2/dev-harness/internal/config"
+	harnesscontext "github.com/yamada2/dev-harness/internal/context"
+	"github.com/yamada2/dev-harness/internal/git"
+	"github.com/yamada2/dev-harness/internal/report"
+)
+
+func TestArtifactsAndNextActions(t *testing.T) {
+	dir := t.TempDir()
+	checkPath := filepath.Join(dir, "last-check.json")
+	contextPath := filepath.Join(dir, "context.json")
+	reviewPath := filepath.Join(dir, "review.md")
+
+	checkResult := &checks.RunResult{
+		Project: config.ProjectConfig{Name: "app"},
+		Success: false,
+		Checks:  []checks.CheckResult{{Name: "test", Success: false}},
+	}
+	if err := report.WriteJSON(checkPath, checkResult); err != nil {
+		t.Fatal(err)
+	}
+	contextSnapshot := &harnesscontext.Snapshot{
+		Project: config.ProjectConfig{Name: "app"},
+		Git: git.Snapshot{
+			Branch:       "main",
+			ChangedFiles: []string{},
+		},
+		Files: []harnesscontext.FileSnapshot{{Path: "app.go", Content: "package app\n"}},
+	}
+	if err := harnesscontext.WriteJSON(contextPath, contextSnapshot); err != nil {
+		t.Fatal(err)
+	}
+
+	status := &Status{
+		Artifacts: ArtifactStatus{
+			Check:   checkArtifact(checkPath),
+			Context: contextArtifact(contextPath),
+			Review:  reviewArtifact(reviewPath),
+		},
+	}
+	status.NextActions = nextActions(status)
+
+	if !status.Artifacts.Check.Exists || status.Artifacts.Check.Success {
+		t.Fatalf("check artifact = %+v", status.Artifacts.Check)
+	}
+	if status.Artifacts.Context.ContextBytes == 0 {
+		t.Fatalf("context artifact = %+v", status.Artifacts.Context)
+	}
+	if !contains(status.NextActions, "run_review_failed") {
+		t.Fatalf("next actions = %#v", status.NextActions)
+	}
+}
+
+func TestNextActionsNoActionNeeded(t *testing.T) {
+	now := time.Now()
+	status := &Status{
+		Artifacts: ArtifactStatus{
+			Check:   CheckArtifact{Exists: true, Success: true, UpdatedAt: &now},
+			Context: ContextArtifact{Exists: true, UpdatedAt: &now},
+			Review:  ReviewArtifact{Exists: true, UpdatedAt: &now},
+		},
+	}
+	actions := nextActions(status)
+	if len(actions) != 1 || actions[0] != "no_action_needed" {
+		t.Fatalf("actions = %#v", actions)
+	}
+}
+
+func TestMarshalJSON(t *testing.T) {
+	data, err := MarshalJSON(&Status{Project: "app", NextActions: []string{"run_check"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data) == 0 || data[len(data)-1] != '\n' {
+		t.Fatalf("json = %q", string(data))
+	}
+}
+
+func TestStatMissing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "missing")
+	if _, ok := stat(path); ok {
+		t.Fatal("expected missing file")
+	}
+}
+
+func TestReviewArtifactExists(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "review.md")
+	if err := os.WriteFile(path, []byte("# review\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	artifact := reviewArtifact(path)
+	if !artifact.Exists || artifact.UpdatedAt == nil {
+		t.Fatalf("artifact = %+v", artifact)
+	}
+}
+
+func contains(values []string, needle string) bool {
+	for _, value := range values {
+		if value == needle {
+			return true
+		}
+	}
+	return false
+}

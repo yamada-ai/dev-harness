@@ -87,6 +87,12 @@ Print a lightweight context summary for agents:
 dh context --summary
 ```
 
+Inspect the current harness state:
+
+```sh
+dh status --json
+```
+
 Write reports:
 
 ```sh
@@ -136,6 +142,8 @@ The Phase 1 schema is intentionally small:
 Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
 
 `dh check --json` prints the same check result model written to `.harness/last-check.json`, making it suitable for CI and agent callers.
+
+`dh status --json` prints the latest artifact state, Git dirty state, LLM settings, and suggested next actions. This is the preferred entry point for coding agents that need to decide whether to run check, context, or review.
 
 Phase 1.5 can ping the provider and generate a first-pass review from local context and failed checks. It is intentionally a narrow review command, not an autonomous fix loop.
 

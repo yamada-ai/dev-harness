@@ -29,9 +29,9 @@ type Status struct {
 }
 
 type Settings struct {
-	Provider string
-	BaseURL  string
-	Model    string
+	Provider string `json:"provider"`
+	BaseURL  string `json:"base_url"`
+	Model    string `json:"model"`
 }
 
 func Resolve(cfg config.LLMConfig) Settings {
