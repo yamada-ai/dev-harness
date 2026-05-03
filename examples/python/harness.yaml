@@ -1,0 +1,24 @@
+project:
+  name: python-sample
+  type: python
+
+checks:
+  - name: test
+    command: pytest
+    timeout_seconds: 300
+  - name: lint
+    command: ruff check .
+    timeout_seconds: 300
+
+context:
+  include:
+    - src/**
+    - pyproject.toml
+  exclude:
+    - .venv/**
+    - dist/**
+
+llm:
+  provider: ollama
+  base_url: http://localhost:11434
+  model: qwen3.5:4b

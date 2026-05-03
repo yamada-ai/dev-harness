@@ -1,0 +1,25 @@
+project:
+  name: kotlin-gradle-sample
+  type: kotlin-gradle
+
+checks:
+  - name: test
+    command: ./gradlew test
+    timeout_seconds: 600
+  - name: lint
+    command: ./gradlew ktlintCheck
+    timeout_seconds: 600
+
+context:
+  include:
+    - src/**
+    - build.gradle.kts
+    - settings.gradle.kts
+  exclude:
+    - .gradle/**
+    - build/**
+
+llm:
+  provider: ollama
+  base_url: http://localhost:11434
+  model: qwen3.5:4b

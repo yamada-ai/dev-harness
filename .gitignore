@@ -1,0 +1,5 @@
+.harness/
+reports/*.json
+reports/*.md
+bin/
+*.test

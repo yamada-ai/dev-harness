@@ -1,0 +1,27 @@
+project:
+  name: dev-harness
+  type: go
+
+checks:
+  - name: test
+    command: go test ./...
+    timeout_seconds: 300
+    env:
+      GOCACHE: /tmp/dev-harness-go-cache
+      GOMODCACHE: /tmp/dev-harness-go-mod
+
+context:
+  include:
+    - cmd/**
+    - internal/**
+    - examples/**
+    - go.mod
+    - README.md
+  exclude:
+    - reports/**
+    - .harness/**
+
+llm:
+  provider: ollama
+  base_url: http://localhost:11434
+  model: qwen3.5:4b

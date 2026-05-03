@@ -1,0 +1,185 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+
+	"github.com/yamada2/dev-harness/internal/checks"
+	"github.com/yamada2/dev-harness/internal/config"
+	"github.com/yamada2/dev-harness/internal/llm"
+	"github.com/yamada2/dev-harness/internal/report"
+)
+
+const (
+	defaultConfigPath = "harness.yaml"
+	defaultStatePath  = ".harness/last-check.json"
+	defaultReportsDir = "reports"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "dh: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	if len(args) == 0 {
+		printUsage()
+		return nil
+	}
+
+	switch args[0] {
+	case "init":
+		return runInit(args[1:])
+	case "check":
+		return runCheck(args[1:])
+	case "report":
+		return runReport(args[1:])
+	case "llm":
+		return runLLM(args[1:])
+	case "help", "-h", "--help":
+		printUsage()
+		return nil
+	default:
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+func runInit(args []string) error {
+	fs := flag.NewFlagSet("init", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	path := fs.String("config", defaultConfigPath, "config file to create")
+	force := fs.Bool("force", false, "overwrite an existing config")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	if _, err := os.Stat(*path); err == nil && !*force {
+		return fmt.Errorf("%s already exists; use -force to overwrite", *path)
+	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	if err := config.WriteSample(*path); err != nil {
+		return err
+	}
+	fmt.Printf("created %s\n", *path)
+	return nil
+}
+
+func runCheck(args []string) error {
+	fs := flag.NewFlagSet("check", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", defaultConfigPath, "config file to read")
+	statePath := fs.String("state", defaultStatePath, "path to write the latest check result")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+
+	result := checks.RunAll(cfg)
+	if err := os.MkdirAll(filepath.Dir(*statePath), 0o755); err != nil {
+		return err
+	}
+	if err := report.WriteJSON(*statePath, result); err != nil {
+		return err
+	}
+
+	report.PrintCheckSummary(os.Stdout, result)
+	if !result.Success {
+		return fmt.Errorf("one or more checks failed")
+	}
+	return nil
+}
+
+func runReport(args []string) error {
+	fs := flag.NewFlagSet("report", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	inputPath := fs.String("input", defaultStatePath, "latest check result JSON")
+	outDir := fs.String("out", defaultReportsDir, "report output directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	result, err := report.ReadJSON(*inputPath)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		return err
+	}
+
+	jsonPath := filepath.Join(*outDir, "harness-report.json")
+	mdPath := filepath.Join(*outDir, "harness-report.md")
+	if err := report.WriteJSON(jsonPath, result); err != nil {
+		return err
+	}
+	if err := report.WriteMarkdown(mdPath, result); err != nil {
+		return err
+	}
+
+	fmt.Printf("wrote %s\n", jsonPath)
+	fmt.Printf("wrote %s\n", mdPath)
+	return nil
+}
+
+func runLLM(args []string) error {
+	if len(args) == 0 {
+		return fmt.Errorf("missing llm subcommand")
+	}
+	switch args[0] {
+	case "ping":
+		return runLLMPing(args[1:])
+	default:
+		return fmt.Errorf("unknown llm subcommand %q", args[0])
+	}
+}
+
+func runLLMPing(args []string) error {
+	fs := flag.NewFlagSet("llm ping", flag.ContinueOnError)
+	fs.SetOutput(os.Stderr)
+	configPath := fs.String("config", defaultConfigPath, "config file to read")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	cfg, err := config.Load(*configPath)
+	if err != nil {
+		return err
+	}
+	status, err := llm.Ping(cfg.LLM)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("provider: %s\n", status.Provider)
+	fmt.Printf("base_url: %s\n", status.BaseURL)
+	if status.Model != "" {
+		fmt.Printf("model: %s\n", status.Model)
+	}
+	fmt.Printf("status: %s\n", status.Status)
+	if len(status.Models) > 0 {
+		fmt.Printf("models:\n")
+		for _, model := range status.Models {
+			fmt.Printf("  - %s\n", model)
+		}
+	}
+	return nil
+}
+
+func printUsage() {
+	fmt.Fprintln(os.Stdout, `dh - development harness CLI
+
+Usage:
+  dh init [-config harness.yaml] [-force]
+  dh check [-config harness.yaml] [-state .harness/last-check.json]
+  dh report [-input .harness/last-check.json] [-out reports]
+  dh llm ping [-config harness.yaml]`)
+}

@@ -1,0 +1,24 @@
+project:
+  name: node-sample
+  type: node
+
+checks:
+  - name: test
+    command: npm test
+    timeout_seconds: 300
+  - name: lint
+    command: npm run lint
+    timeout_seconds: 300
+
+context:
+  include:
+    - src/**
+    - package.json
+  exclude:
+    - node_modules/**
+    - dist/**
+
+llm:
+  provider: ollama
+  base_url: http://localhost:11434
+  model: qwen3.5:4b

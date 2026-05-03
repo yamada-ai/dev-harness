@@ -1,0 +1,155 @@
+# dev-harness
+
+`dev-harness` is a small harness CLI for connecting AI coding agents, local LLMs, CI, and human CLI workflows to project-specific checks, constraints, context, and review steps.
+
+The command name is `dh`.
+
+This is not intended to become an all-purpose AI development agent. The CLI is the control surface around development work: it runs checks, captures observable results, and writes reports that humans, CI jobs, and future agent integrations can consume.
+
+## Phase 1 Scope
+
+Phase 1 prioritizes practical local use:
+
+- `dh init` creates a `harness.yaml` starter config.
+- `dh check` reads `harness.yaml`, runs configured checks, captures `stdout`, `stderr`, exit code, and duration, then stores the latest result in `.harness/last-check.json`.
+- `dh report` reads the latest check result and writes `reports/harness-report.json` plus `reports/harness-report.md`.
+- `dh llm ping` checks connectivity to a configured local LLM provider.
+
+The implementation is a single Go CLI. Configuration is YAML. SDKs, plugin systems, IRs, web UI, and full LLM workflows are intentionally out of scope for the MVP.
+
+## Install From Source
+
+```sh
+go install ./cmd/dh
+```
+
+Or run without installing:
+
+```sh
+go run ./cmd/dh --help
+```
+
+## Quick Start
+
+Create a config:
+
+```sh
+dh init
+```
+
+Edit `harness.yaml`:
+
+```yaml
+project:
+  name: sample-project
+  type: generic
+
+checks:
+  - name: test
+    command: npm test
+    timeout_seconds: 300
+  - name: lint
+    command: npm run lint
+    timeout_seconds: 300
+
+context:
+  include:
+    - src/**
+    - package.json
+  exclude:
+    - node_modules/**
+    - dist/**
+```
+
+Run checks:
+
+```sh
+dh check
+```
+
+Write reports:
+
+```sh
+dh report
+```
+
+Check the local LLM endpoint:
+
+```sh
+dh llm ping
+```
+
+## Config Schema
+
+The Phase 1 schema is intentionally small:
+
+- `project.name`: required project display name.
+- `project.type`: optional project type label.
+- `checks`: required list of checks.
+- `checks[].name`: required unique check name.
+- `checks[].command`: required shell command.
+- `checks[].timeout_seconds`: optional timeout. Defaults to 300 seconds.
+- `checks[].working_dir`: optional command working directory.
+- `checks[].env`: optional map of environment variables.
+- `context.include`: optional glob-like paths reserved for future context collection.
+- `context.exclude`: optional glob-like paths reserved for future context collection.
+- `llm.provider`: optional LLM provider. Phase 1 supports `ollama`.
+- `llm.base_url`: optional provider URL. Defaults to `http://localhost:11434`.
+- `llm.model`: optional default model name for future LLM commands.
+
+Commands are executed sequentially. A failing check does not stop later checks from running. `dh check` exits non-zero when any check fails.
+
+Phase 1 only pings the provider and lists installed Ollama models. It does not send code context to a model or perform AI review.
+
+## Reports
+
+`dh check` writes the latest raw result to:
+
+```text
+.harness/last-check.json
+```
+
+`dh report` writes:
+
+```text
+reports/harness-report.json
+reports/harness-report.md
+```
+
+The JSON report is intended for automation. The Markdown report is intended for humans and pull request comments.
+
+## Repository Layout
+
+```text
+cmd/dh/              CLI entry point
+internal/config/     YAML config loading and validation
+internal/checks/     check execution and output capture
+internal/report/     JSON and Markdown report writers
+internal/context/    future context collection boundary
+internal/git/        future git metadata boundary
+internal/llm/        local LLM provider connectivity
+examples/            sample harness configs
+reports/             generated report output
+```
+
+## Future Phases
+
+Likely next steps:
+
+- context bundle generation from `context.include` and `context.exclude`
+- git diff and changed-file awareness
+- CI-oriented output modes
+- review prompt/report templates
+- provider interfaces for local LLMs such as Ollama
+- adapter or plugin boundaries after real usage patterns are clear
+- TypeScript SDK or config DSL only after the YAML schema stabilizes
+
+Not planned for Phase 1:
+
+- advanced IR
+- static analysis engines
+- automatic test generation
+- multi-agent orchestration
+- web UI
+- complex plugin sandboxing
+- TypeScript SDK
