@@ -28,6 +28,21 @@ type Status struct {
 	Models   []string
 }
 
+type Settings struct {
+	Provider string
+	BaseURL  string
+	Model    string
+}
+
+func Resolve(cfg config.LLMConfig) Settings {
+	cfg = withDefaults(cfg)
+	return Settings{
+		Provider: cfg.Provider,
+		BaseURL:  strings.TrimRight(cfg.BaseURL, "/"),
+		Model:    cfg.Model,
+	}
+}
+
 func Ping(cfg config.LLMConfig) (*Status, error) {
 	cfg = withDefaults(cfg)
 	if cfg.Provider != "ollama" {

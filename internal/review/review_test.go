@@ -43,7 +43,7 @@ func TestBuildPromptIncludesFailedChecksAndContext(t *testing.T) {
 }
 
 func TestRunFailedOnlyWithoutFailuresDoesNotCallLLM(t *testing.T) {
-	content, err := Run(Input{
+	content, prepared, err := Run(Input{
 		Config:  &config.Config{},
 		Context: &harnesscontext.Snapshot{},
 		CheckResult: &checks.RunResult{
@@ -54,7 +54,29 @@ func TestRunFailedOnlyWithoutFailuresDoesNotCallLLM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !prepared.SkippedLLM {
+		t.Fatal("expected LLM to be skipped")
+	}
 	if !strings.Contains(content, "No failed checks") {
 		t.Fatalf("content = %q", content)
+	}
+}
+
+func TestPrepareReportsPromptSize(t *testing.T) {
+	input := Input{
+		Config: &config.Config{},
+		Context: &harnesscontext.Snapshot{
+			Project: config.ProjectConfig{Name: "app"},
+			Git:     git.Snapshot{ChangedFiles: []string{}},
+		},
+		CheckResult: &checks.RunResult{
+			Checks: []checks.CheckResult{{Name: "test", Success: false}},
+		},
+		FailedOnly: true,
+	}
+
+	prepared := Prepare(input)
+	if prepared.PromptBytes == 0 || prepared.ApproxPromptTokens == 0 {
+		t.Fatalf("prepared = %+v", prepared)
 	}
 }

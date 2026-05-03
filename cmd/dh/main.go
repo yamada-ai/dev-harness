@@ -145,6 +145,8 @@ func runReview(args []string) error {
 	contextPath := fs.String("context", defaultContextPath, "context JSON to read")
 	statePath := fs.String("state", defaultStatePath, "latest check result JSON to read")
 	outPath := fs.String("out", defaultReviewPath, "path to write review Markdown")
+	promptOutPath := fs.String("prompt-out", "", "path to write the assembled review prompt")
+	dryRun := fs.Bool("dry-run", false, "assemble the prompt without calling the LLM")
 	failedOnly := fs.Bool("failed", false, "review failed checks only")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -163,15 +165,52 @@ func runReview(args []string) error {
 		return err
 	}
 
-	content, err := review.Run(review.Input{
+	input := review.Input{
 		Config:      cfg,
 		Context:     contextSnapshot,
 		CheckResult: checkResult,
 		FailedOnly:  *failedOnly,
-	})
-	if err != nil {
-		return err
 	}
+
+	prepared := review.Prepare(input)
+	if *promptOutPath != "" && prepared.Prompt != "" {
+		if err := os.MkdirAll(filepath.Dir(*promptOutPath), 0o755); err != nil {
+			return err
+		}
+		if err := review.WriteMarkdown(*promptOutPath, prepared.Prompt); err != nil {
+			return err
+		}
+		fmt.Printf("wrote %s\n", *promptOutPath)
+	}
+	fmt.Printf("prompt_bytes: %d\n", prepared.PromptBytes)
+	fmt.Printf("approx_prompt_tokens: %d\n", prepared.ApproxPromptTokens)
+	fmt.Printf("selected_checks: %d\n", len(prepared.SelectedChecks))
+
+	var content string
+	if *dryRun {
+		if prepared.SkippedLLM {
+			content = review.NoopReview(input, prepared)
+		} else {
+			content = review.FormatReview(input, prepared, "Dry run: prompt assembled but LLM was not called.")
+		}
+	} else {
+		var err error
+		content, _, err = review.Run(input)
+		if err != nil {
+			return err
+		}
+	}
+	if *dryRun || !prepared.SkippedLLM {
+		if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
+			return err
+		}
+		if err := review.WriteMarkdown(*outPath, content); err != nil {
+			return err
+		}
+		fmt.Printf("wrote %s\n", *outPath)
+		return nil
+	}
+
 	if err := os.MkdirAll(filepath.Dir(*outPath), 0o755); err != nil {
 		return err
 	}
@@ -264,6 +303,6 @@ Usage:
   dh check [-config harness.yaml] [-state .harness/last-check.json]
   dh context [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
-  dh review [--failed] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
+  dh review [--failed] [--dry-run] [-prompt-out .harness/review-prompt.md] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]
   dh llm ping [-config harness.yaml]`)
 }

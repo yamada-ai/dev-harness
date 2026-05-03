@@ -87,6 +87,12 @@ Review failed checks with the local LLM:
 dh review --failed
 ```
 
+Inspect the exact prompt without calling the LLM:
+
+```sh
+dh review --failed --dry-run --prompt-out .harness/review-prompt.md
+```
+
 Check the local LLM endpoint:
 
 ```sh
@@ -150,6 +156,14 @@ It extracts failed checks, adds the Git diff, changed files, and context files, 
 ```
 
 If there are no failed checks, `dh review --failed` writes a short Markdown note and does not call the LLM.
+
+For debugging review quality, use:
+
+```sh
+dh review --failed --dry-run --prompt-out .harness/review-prompt.md
+```
+
+This writes the assembled prompt, prints prompt byte and approximate token counts, and skips the LLM call. Review output includes provider, model, prompt size, approximate token count, and selected check count.
 
 ## Reports
 

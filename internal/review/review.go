@@ -18,17 +18,63 @@ type Input struct {
 	FailedOnly  bool
 }
 
-func Run(input Input) (string, error) {
+type Prepared struct {
+	Prompt             string
+	PromptBytes        int
+	ApproxPromptTokens int
+	SelectedChecks     []checks.CheckResult
+	SkippedLLM         bool
+	SkipReason         string
+}
+
+func Prepare(input Input) Prepared {
 	selected := selectedChecks(input.CheckResult, input.FailedOnly)
 	if input.FailedOnly && len(selected) == 0 {
-		return "# Harness Review\n\nNo failed checks found in `.harness/last-check.json`.\n", nil
+		return Prepared{
+			SelectedChecks: selected,
+			SkippedLLM:     true,
+			SkipReason:     "No failed checks found in `.harness/last-check.json`.",
+		}
 	}
 	prompt := BuildPrompt(input, selected)
-	response, err := llm.Generate(input.Config.LLM, prompt)
-	if err != nil {
-		return "", err
+	return Prepared{
+		Prompt:             prompt,
+		PromptBytes:        len(prompt),
+		ApproxPromptTokens: approxTokens(prompt),
+		SelectedChecks:     selected,
 	}
-	return strings.TrimSpace(response) + "\n", nil
+}
+
+func Run(input Input) (string, Prepared, error) {
+	prepared := Prepare(input)
+	if prepared.SkippedLLM {
+		return NoopReview(input, prepared), prepared, nil
+	}
+	response, err := llm.Generate(input.Config.LLM, prepared.Prompt)
+	if err != nil {
+		return "", prepared, err
+	}
+	return FormatReview(input, prepared, strings.TrimSpace(response)), prepared, nil
+}
+
+func NoopReview(input Input, prepared Prepared) string {
+	return reviewHeader(input, prepared) + prepared.SkipReason + "\n"
+}
+
+func FormatReview(input Input, prepared Prepared, body string) string {
+	return reviewHeader(input, prepared) + body + "\n"
+}
+
+func reviewHeader(input Input, prepared Prepared) string {
+	settings := llm.Resolve(input.Config.LLM)
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Harness Review\n\n")
+	fmt.Fprintf(&b, "- Provider: %s\n", settings.Provider)
+	fmt.Fprintf(&b, "- Model: %s\n", settings.Model)
+	fmt.Fprintf(&b, "- Prompt bytes: %d\n", prepared.PromptBytes)
+	fmt.Fprintf(&b, "- Approx prompt tokens: %d\n", prepared.ApproxPromptTokens)
+	fmt.Fprintf(&b, "- Selected checks: %d\n\n", len(prepared.SelectedChecks))
+	return b.String()
 }
 
 func WriteMarkdown(path, content string) error {
@@ -97,4 +143,11 @@ func truncate(value string, max int) string {
 		return value
 	}
 	return value[:max] + "\n... truncated ..."
+}
+
+func approxTokens(value string) int {
+	if value == "" {
+		return 0
+	}
+	return (len(value) + 3) / 4
 }
