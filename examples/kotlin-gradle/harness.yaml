@@ -5,9 +5,16 @@ project:
 checks:
   - name: test
     command: ./gradlew test
+    profiles:
+      - fast
+      - full
     timeout_seconds: 600
   - name: lint
     command: ./gradlew ktlintCheck
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 600
 
 context:

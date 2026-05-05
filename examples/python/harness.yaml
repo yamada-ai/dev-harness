@@ -5,9 +5,16 @@ project:
 checks:
   - name: test
     command: pytest
+    profiles:
+      - fast
+      - full
     timeout_seconds: 300
   - name: lint
     command: ruff check .
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 300
 
 context:

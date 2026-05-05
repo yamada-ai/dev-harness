@@ -26,6 +26,9 @@ func TestWriteAndReadJSON(t *testing.T) {
 	if got.Project.Name != "app" || len(got.Checks) != 1 {
 		t.Fatalf("unexpected result: %+v", got)
 	}
+	if got.Profile != "full" {
+		t.Fatalf("profile = %q", got.Profile)
+	}
 }
 
 func TestMarshalJSON(t *testing.T) {
@@ -57,6 +60,7 @@ func sampleResult() *checks.RunResult {
 	now := time.Date(2026, 5, 3, 12, 0, 0, 0, time.UTC)
 	return &checks.RunResult{
 		Project:   config.ProjectConfig{Name: "app", Type: "generic"},
+		Profile:   "full",
 		StartedAt: now,
 		EndedAt:   now.Add(time.Millisecond),
 		Duration:  "1ms",

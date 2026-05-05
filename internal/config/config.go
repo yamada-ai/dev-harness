@@ -24,6 +24,7 @@ type ProjectConfig struct {
 type CheckConfig struct {
 	Name           string            `yaml:"name" json:"name"`
 	Command        string            `yaml:"command" json:"command"`
+	Profiles       []string          `yaml:"profiles,omitempty" json:"profiles,omitempty"`
 	TimeoutSeconds int               `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 	WorkingDir     string            `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
 	Env            map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
@@ -118,9 +119,16 @@ const SampleYAML = `project:
 checks:
   - name: test
     command: npm test
+    profiles:
+      - fast
+      - full
     timeout_seconds: 300
   - name: lint
     command: npm run lint
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 300
 
 context:

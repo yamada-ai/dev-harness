@@ -16,6 +16,7 @@ const DefaultTimeout = 5 * time.Minute
 type RunResult struct {
 	Project   config.ProjectConfig `json:"project"`
 	Git       GitMetadata          `json:"git,omitempty"`
+	Profile   string               `json:"profile"`
 	StartedAt time.Time            `json:"started_at"`
 	EndedAt   time.Time            `json:"ended_at"`
 	Duration  string               `json:"duration"`
@@ -44,16 +45,18 @@ type CheckResult struct {
 	Success   bool      `json:"success"`
 }
 
-func RunAll(cfg *config.Config) *RunResult {
+func RunAll(cfg *config.Config, profile string) *RunResult {
+	selected := selectChecks(cfg.Checks, profile)
 	started := time.Now()
 	result := &RunResult{
 		Project:   cfg.Project,
+		Profile:   profile,
 		StartedAt: started,
 		Success:   true,
-		Checks:    make([]CheckResult, 0, len(cfg.Checks)),
+		Checks:    make([]CheckResult, 0, len(selected)),
 	}
 
-	for _, check := range cfg.Checks {
+	for _, check := range selected {
 		checkResult := RunOne(check)
 		if !checkResult.Success {
 			result.Success = false
@@ -64,6 +67,28 @@ func RunAll(cfg *config.Config) *RunResult {
 	result.EndedAt = time.Now()
 	result.Duration = result.EndedAt.Sub(result.StartedAt).Round(time.Millisecond).String()
 	return result
+}
+
+func selectChecks(checks []config.CheckConfig, profile string) []config.CheckConfig {
+	if profile == "" {
+		return append([]config.CheckConfig(nil), checks...)
+	}
+	selected := make([]config.CheckConfig, 0, len(checks))
+	for _, check := range checks {
+		if len(check.Profiles) == 0 || containsProfile(check.Profiles, profile) {
+			selected = append(selected, check)
+		}
+	}
+	return selected
+}
+
+func containsProfile(profiles []string, profile string) bool {
+	for _, candidate := range profiles {
+		if candidate == profile {
+			return true
+		}
+	}
+	return false
 }
 
 func RunOne(check config.CheckConfig) CheckResult {

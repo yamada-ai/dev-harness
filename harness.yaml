@@ -5,6 +5,19 @@ project:
 checks:
   - name: test
     command: go test ./...
+    profiles:
+      - fast
+      - full
+    timeout_seconds: 300
+    env:
+      GOCACHE: /tmp/dev-harness-go-cache
+      GOMODCACHE: /tmp/dev-harness-go-mod
+  - name: lint
+    command: go vet ./...
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 300
     env:
       GOCACHE: /tmp/dev-harness-go-cache

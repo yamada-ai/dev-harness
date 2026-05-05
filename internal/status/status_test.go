@@ -27,6 +27,7 @@ func TestArtifactsAndNextActions(t *testing.T) {
 
 	checkResult := &checks.RunResult{
 		Project: config.ProjectConfig{Name: "app"},
+		Profile: "fast",
 		Git: checks.GitMetadata{
 			Head:     current.Head,
 			Branch:   current.Branch,
@@ -59,6 +60,7 @@ func TestArtifactsAndNextActions(t *testing.T) {
 			Review:  reviewArtifact(reviewPath),
 		},
 	}
+	status.LastCheckProfile = status.Artifacts.Check.Profile
 	status.NextActions = nextActions(status)
 
 	if !status.Artifacts.Check.Exists || status.Artifacts.Check.Success {
@@ -70,11 +72,15 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	if !contains(status.NextActions, "run_review_failed") {
 		t.Fatalf("next actions = %#v", status.NextActions)
 	}
+	if status.LastCheckProfile != "fast" {
+		t.Fatalf("last_check_profile = %q", status.LastCheckProfile)
+	}
 }
 
 func TestCheckArtifactStaleOnHeadMismatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "last-check.json")
 	if err := report.WriteJSON(path, &checks.RunResult{
+		Profile: "full",
 		Git:     checks.GitMetadata{Head: "old", DiffHash: "same"},
 		Success: true,
 	}); err != nil {
@@ -84,6 +90,9 @@ func TestCheckArtifactStaleOnHeadMismatch(t *testing.T) {
 	artifact := checkArtifact(path, git.Snapshot{Head: "new", DiffHash: "same"})
 	if !artifact.Stale {
 		t.Fatalf("artifact = %+v", artifact)
+	}
+	if artifact.Profile != "full" {
+		t.Fatalf("artifact profile = %q", artifact.Profile)
 	}
 }
 
@@ -118,7 +127,7 @@ func TestNextActionsNoActionNeeded(t *testing.T) {
 }
 
 func TestMarshalJSON(t *testing.T) {
-	data, err := MarshalJSON(&Status{Project: "app", NextActions: []string{"run_check"}})
+	data, err := MarshalJSON(&Status{Project: "app", LastCheckProfile: "fast", NextActions: []string{"run_check"}})
 	if err != nil {
 		t.Fatal(err)
 	}

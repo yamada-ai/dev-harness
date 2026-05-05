@@ -5,9 +5,16 @@ project:
 checks:
   - name: test
     command: npm test
+    profiles:
+      - fast
+      - full
     timeout_seconds: 300
   - name: lint
     command: npm run lint
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 300
 
 context:

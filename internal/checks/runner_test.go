@@ -17,7 +17,7 @@ func TestRunAllCapturesOutput(t *testing.T) {
 	result := RunAll(&config.Config{
 		Project: config.ProjectConfig{Name: "app", Type: "generic"},
 		Checks:  []config.CheckConfig{{Name: "say", Command: command}},
-	})
+	}, "")
 
 	if !result.Success {
 		t.Fatalf("expected success: %+v", result.Checks[0])
@@ -41,7 +41,7 @@ func TestRunAllContinuesAfterFailure(t *testing.T) {
 			{Name: "fail", Command: fail},
 			{Name: "pass", Command: pass},
 		},
-	})
+	}, "")
 
 	if result.Success {
 		t.Fatal("expected overall failure")
@@ -54,5 +54,42 @@ func TestRunAllContinuesAfterFailure(t *testing.T) {
 	}
 	if !result.Checks[1].Success {
 		t.Fatal("expected second check to run and pass")
+	}
+}
+
+func TestSelectChecksByProfile(t *testing.T) {
+	checks := []config.CheckConfig{
+		{Name: "common", Command: "printf common"},
+		{Name: "fast", Command: "printf fast", Profiles: []string{"fast", "full"}},
+		{Name: "full", Command: "printf full", Profiles: []string{"full"}},
+	}
+
+	selected := selectChecks(checks, "")
+	if len(selected) != 3 {
+		t.Fatalf("selected all = %#v", selected)
+	}
+
+	selected = selectChecks(checks, "fast")
+	if len(selected) != 2 || selected[0].Name != "common" || selected[1].Name != "fast" {
+		t.Fatalf("fast = %#v", selected)
+	}
+
+	selected = selectChecks(checks, "full")
+	if len(selected) != 3 {
+		t.Fatalf("full = %#v", selected)
+	}
+}
+
+func TestRunAllStoresProfile(t *testing.T) {
+	command := "printf hello"
+	if runtime.GOOS == "windows" {
+		command = "echo hello"
+	}
+	result := RunAll(&config.Config{
+		Project: config.ProjectConfig{Name: "app", Type: "generic"},
+		Checks:  []config.CheckConfig{{Name: "say", Command: command}},
+	}, "fast")
+	if result.Profile != "fast" {
+		t.Fatalf("profile = %q", result.Profile)
 	}
 }

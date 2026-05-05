@@ -24,15 +24,15 @@ The command name is `dh`.
 ```
 agent implements
     ↓
-dh check --json          # run tests/lint/typecheck, capture result
+dh check --profile fast --json   # run a cheap gate
     ↓
-dh summarize-failure --json   # compress failures without calling LLM
+dh summarize-failure --json      # compress failures without calling LLM
     ↓
-dh context --summary     # observe project state
+dh context --summary             # observe project state
     ↓
-dh status --json         # decide next action
+dh status --json                 # decide next action
     ↓
-dh review --failed       # optional: LLM review of failures
+dh review --failed               # optional: LLM review of failures
 ```
 
 Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing.
@@ -77,9 +77,16 @@ project:
 checks:
   - name: test
     command: npm test
+    profiles:
+      - fast
+      - full
     timeout_seconds: 300
   - name: lint
     command: npm run lint
+    profiles:
+      - instant
+      - fast
+      - full
     timeout_seconds: 60
 
 context:
@@ -98,11 +105,13 @@ context:
 
 ## Commands
 
-### `dh check [--json]`
+### `dh check [--json] [--profile <name>]`
 
 Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr, exit code, and duration. Writes `.harness/last-check.json`. Exits non-zero when any check fails.
 
 `--json` prints the result to stdout in addition to writing the file. Use this in CI and agent integrations.
+
+`--profile` narrows execution to checks whose `profiles` include the requested profile. Checks without `profiles` run in every profile.
 
 ### `dh summarize-failure --json`
 
@@ -132,6 +141,8 @@ Prints current artifact state, git dirty state, LLM settings, and suggested next
 
 Artifacts are marked stale when their recorded git `HEAD` or diff hash does not match the current repository state.
 
+`status` also reports `last_check_profile`, which helps agents decide whether a cheap gate or a full gate was last run.
+
 ### `dh review --failed [--dry-run] [--prompt-out <path>]`
 
 Reads failed checks, git diff, changed files, and context files. Assembles a prompt within the configured byte budget and sends it to the local LLM. Writes output to `.harness/review.md`.
@@ -149,6 +160,70 @@ Reads `.harness/last-check.json` and writes:
 
 Checks connectivity to the configured local LLM provider.
 
+## Profiles
+
+Profiles let the same `harness.yaml` drive cheap agent loops and heavier CI gates.
+
+- `instant` - editor-time checks such as format and very cheap lint
+- `fast` - agent loop checks such as lint, typecheck, and unit tests
+- `full` - pre-PR or human-review checks, including heavier tests
+- `ci` - CI-specific gates such as integration, e2e, and security scans
+
+Recommended hook usage:
+
+```yaml
+checks:
+  - name: format
+    command: biome format --write src
+    profiles: [instant, fast, full]
+
+  - name: lint
+    command: biome check src
+    profiles: [fast, full]
+
+  - name: unit-test
+    command: npm test
+    profiles: [fast, full]
+
+  - name: e2e
+    command: npm run e2e
+    profiles: [full, ci]
+```
+
+Claude Code Hook example:
+
+```json
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dh check --profile instant --json"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dh check --profile fast --json"
+          },
+          {
+            "type": "command",
+            "command": "dh summarize-failure --json"
+          }
+        ]
+      }
+    ]
+  }
+}
+```
+
 ## Config schema
 
 ```yaml
@@ -159,6 +234,7 @@ project:
 checks:
   - name: string        # required, unique
     command: string     # required shell command
+    profiles: [string, ...]  # optional execution profiles
     timeout_seconds: int       # default 300
     working_dir: string        # optional
     env:                       # optional key/value map

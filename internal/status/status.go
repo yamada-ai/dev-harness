@@ -13,11 +13,12 @@ import (
 )
 
 type Status struct {
-	Project     string         `json:"project"`
-	Git         GitStatus      `json:"git"`
-	Artifacts   ArtifactStatus `json:"artifacts"`
-	LLM         llm.Settings   `json:"llm"`
-	NextActions []string       `json:"next_actions"`
+	Project          string         `json:"project"`
+	Git              GitStatus      `json:"git"`
+	Artifacts        ArtifactStatus `json:"artifacts"`
+	LLM              llm.Settings   `json:"llm"`
+	LastCheckProfile string         `json:"last_check_profile"`
+	NextActions      []string       `json:"next_actions"`
 }
 
 type GitStatus struct {
@@ -37,6 +38,7 @@ type ArtifactStatus struct {
 type CheckArtifact struct {
 	Exists    bool       `json:"exists"`
 	Success   bool       `json:"success"`
+	Profile   string     `json:"profile,omitempty"`
 	Head      string     `json:"head,omitempty"`
 	DiffHash  string     `json:"diff_hash,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -89,7 +91,8 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 			Context: contextArtifact,
 			Review:  review,
 		},
-		LLM: llm.Resolve(cfg.LLM),
+		LLM:              llm.Resolve(cfg.LLM),
+		LastCheckProfile: check.Profile,
 	}
 	status.Artifacts.Review.Stale = reviewStale(status)
 	status.NextActions = nextActions(status)
@@ -117,6 +120,7 @@ func checkArtifact(path string, current git.Snapshot) CheckArtifact {
 	return CheckArtifact{
 		Exists:    true,
 		Success:   result.Success,
+		Profile:   result.Profile,
 		Head:      result.Git.Head,
 		DiffHash:  result.Git.DiffHash,
 		UpdatedAt: &info.ModTime,
