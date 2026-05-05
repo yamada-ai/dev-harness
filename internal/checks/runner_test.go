@@ -119,6 +119,15 @@ func TestRunAllSkipsUnmatchedRunWhen(t *testing.T) {
 	if check.Status != CheckStatusSkipped {
 		t.Fatalf("status = %q", check.Status)
 	}
+	if check.SkipReason != "changed_files_match_not_matched" {
+		t.Fatalf("skip_reason = %q", check.SkipReason)
+	}
+	if check.RunWhen == nil || len(check.RunWhen.ChangedFilesMatch) != 1 || check.RunWhen.ChangedFilesMatch[0] != "src/**/*.kt" {
+		t.Fatalf("run_when = %#v", check.RunWhen)
+	}
+	if len(check.MatchedFiles) != 0 {
+		t.Fatalf("matched_files = %#v", check.MatchedFiles)
+	}
 	if check.Stdout != "" || check.Stderr != "" {
 		t.Fatalf("skipped output = %+v", check)
 	}
@@ -148,6 +157,9 @@ func TestRunAllRunsMatchedRunWhen(t *testing.T) {
 	if check.Status != CheckStatusPassed {
 		t.Fatalf("status = %q", check.Status)
 	}
+	if len(check.MatchedFiles) != 1 || check.MatchedFiles[0] != "src/main/App.kt" {
+		t.Fatalf("matched_files = %#v", check.MatchedFiles)
+	}
 }
 
 func TestRunAllForceRunsRunWhenChecks(t *testing.T) {
@@ -176,6 +188,12 @@ func TestRunAllForceRunsRunWhenChecks(t *testing.T) {
 	}
 	if check.Stdout == "" {
 		t.Fatalf("expected command to run: %+v", check)
+	}
+	if check.RunWhen == nil || len(check.RunWhen.ChangedFilesMatch) != 1 || check.RunWhen.ChangedFilesMatch[0] != "src/**/*.kt" {
+		t.Fatalf("run_when = %#v", check.RunWhen)
+	}
+	if len(check.MatchedFiles) != 0 {
+		t.Fatalf("matched_files = %#v", check.MatchedFiles)
 	}
 	if result.SkippedChecksCount != 0 {
 		t.Fatalf("skipped = %d", result.SkippedChecksCount)

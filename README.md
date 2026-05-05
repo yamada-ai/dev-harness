@@ -35,7 +35,7 @@ dh status --json                 # decide next action
 dh review --failed               # optional: LLM review of failures
 ```
 
-Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing. Checks can also be skipped deterministically when `run_when.changed_files_match` does not match the current diff.
+Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing. Checks can also be skipped deterministically when `run_when.changed_files_match` does not match the current diff. `dh check` is intended for read-only checks; use separate fix commands for mutating repairs.
 
 ## Design principles
 
@@ -115,6 +115,8 @@ Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr,
 
 `--force` ignores `run_when.changed_files_match` and runs all checks selected by profile.
 
+Skipped checks include `skip_reason`, `run_when`, and `matched_files` in the JSON result so agents can see why a gate did not run.
+
 ### `dh summarize-failure --json`
 
 Reads `.harness/last-check.json` and `.harness/context.json`. Extracts failed checks, evidence lines, output tails, and likely affected files — without calling an LLM. Skipped checks are ignored. This is the preferred failure signal for agents deciding where to inspect or edit next.
@@ -176,7 +178,7 @@ Recommended hook usage:
 ```yaml
 checks:
   - name: format
-    command: biome format --write src
+    command: biome format --check src
     profiles: [instant, fast, full]
 
   - name: lint
@@ -227,6 +229,7 @@ Claude Code Hook example:
 ```
 
 `run_when.changed_files_match` is the other execution filter. Use it when a check should only run for specific file types or paths, and leave `profiles` for coarse execution sets like `instant`, `fast`, `full`, and `ci`.
+Checks should be read-only by default. If a command mutates files, prefer a separate `dh fix-*` command rather than putting the mutation behind `dh check`.
 
 ## Config schema
 
@@ -308,7 +311,6 @@ Next:
 - `dh agent-brief --json` — single unified JSON aggregating status, check summary, context summary, failure summary, and next actions; the recommended first call for any coding agent integration
 - Secret redaction — pattern-based scrubbing of known secret formats before context capture and prompt assembly
 - `dh doctor` — validate config, check for common misconfigurations, warn on missing excludes
-- Check profiles — `fast` vs `full` profiles in `harness.yaml` for agent iteration loops vs CI gates
 - CI artifact mode — structured output suitable for GitHub Actions annotations and artifact upload
 
 Not planned:

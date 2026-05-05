@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -43,17 +44,20 @@ type GitMetadata struct {
 }
 
 type CheckResult struct {
-	Name      string    `json:"name"`
-	Command   string    `json:"command"`
-	Status    string    `json:"status"`
-	StartedAt time.Time `json:"started_at"`
-	EndedAt   time.Time `json:"ended_at"`
-	Duration  string    `json:"duration"`
-	ExitCode  int       `json:"exit_code"`
-	Stdout    string    `json:"stdout"`
-	Stderr    string    `json:"stderr"`
-	TimedOut  bool      `json:"timed_out"`
-	Success   bool      `json:"success"`
+	Name         string                `json:"name"`
+	Command      string                `json:"command"`
+	Status       string                `json:"status"`
+	SkipReason   string                `json:"skip_reason,omitempty"`
+	RunWhen      *config.RunWhenConfig `json:"run_when,omitempty"`
+	MatchedFiles []string              `json:"matched_files"`
+	StartedAt    time.Time             `json:"started_at"`
+	EndedAt      time.Time             `json:"ended_at"`
+	Duration     string                `json:"duration"`
+	ExitCode     int                   `json:"exit_code"`
+	Stdout       string                `json:"stdout"`
+	Stderr       string                `json:"stderr"`
+	TimedOut     bool                  `json:"timed_out"`
+	Success      bool                  `json:"success"`
 }
 
 func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot, force bool) *RunResult {
@@ -77,13 +81,16 @@ func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot, force 
 	}
 
 	for _, check := range selected {
-		if !force && shouldSkipCheck(check, currentGit) {
-			checkResult := SkipCheck(check)
+		matchedFiles := matchedFilesForCheck(check, currentGit)
+		if !force && len(check.RunWhen.ChangedFilesMatch) > 0 && len(matchedFiles) == 0 {
+			checkResult := SkipCheck(check, matchedFiles)
 			result.SkippedChecksCount++
 			result.Checks = append(result.Checks, checkResult)
 			continue
 		}
 		checkResult := RunOne(check)
+		checkResult.RunWhen = copyRunWhen(check.RunWhen)
+		checkResult.MatchedFiles = cloneStrings(matchedFiles)
 		if !checkResult.Success {
 			result.Success = false
 		}
@@ -115,23 +122,6 @@ func containsProfile(profiles []string, profile string) bool {
 		}
 	}
 	return false
-}
-
-func shouldSkipCheck(check config.CheckConfig, currentGit *git.Snapshot) bool {
-	if len(check.RunWhen.ChangedFilesMatch) == 0 {
-		return false
-	}
-	if currentGit == nil {
-		return false
-	}
-	for _, changedFile := range currentGit.ChangedFiles {
-		for _, pattern := range check.RunWhen.ChangedFilesMatch {
-			if matchPath(changedFile, pattern) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 func RunOne(check config.CheckConfig) CheckResult {
@@ -192,18 +182,21 @@ func RunOne(check config.CheckConfig) CheckResult {
 	}
 }
 
-func SkipCheck(check config.CheckConfig) CheckResult {
+func SkipCheck(check config.CheckConfig, matchedFiles []string) CheckResult {
 	now := time.Now()
 	return CheckResult{
-		Name:      check.Name,
-		Command:   check.Command,
-		Status:    CheckStatusSkipped,
-		StartedAt: now,
-		EndedAt:   now,
-		Duration:  "0s",
-		ExitCode:  0,
-		TimedOut:  false,
-		Success:   true,
+		Name:         check.Name,
+		Command:      check.Command,
+		Status:       CheckStatusSkipped,
+		SkipReason:   "changed_files_match_not_matched",
+		RunWhen:      copyRunWhen(check.RunWhen),
+		MatchedFiles: cloneStrings(matchedFiles),
+		StartedAt:    now,
+		EndedAt:      now,
+		Duration:     "0s",
+		ExitCode:     0,
+		TimedOut:     false,
+		Success:      true,
 	}
 }
 
@@ -221,6 +214,46 @@ func matchPath(path, pattern string) bool {
 		return false
 	}
 	return matchSegments(splitPath(path), splitPath(pattern))
+}
+
+func matchedFilesForCheck(check config.CheckConfig, currentGit *git.Snapshot) []string {
+	if len(check.RunWhen.ChangedFilesMatch) == 0 || currentGit == nil {
+		return []string{}
+	}
+	seen := map[string]bool{}
+	matches := []string{}
+	for _, changedFile := range currentGit.ChangedFiles {
+		for _, pattern := range check.RunWhen.ChangedFilesMatch {
+			if matchPath(changedFile, pattern) {
+				if seen[changedFile] {
+					break
+				}
+				seen[changedFile] = true
+				matches = append(matches, normalizePath(changedFile))
+				break
+			}
+		}
+	}
+	sort.Strings(matches)
+	return matches
+}
+
+func cloneStrings(values []string) []string {
+	if len(values) == 0 {
+		return []string{}
+	}
+	out := make([]string, len(values))
+	copy(out, values)
+	return out
+}
+
+func copyRunWhen(runWhen config.RunWhenConfig) *config.RunWhenConfig {
+	if len(runWhen.ChangedFilesMatch) == 0 {
+		return nil
+	}
+	copyValue := runWhen
+	copyValue.ChangedFilesMatch = cloneStrings(runWhen.ChangedFilesMatch)
+	return &copyValue
 }
 
 func splitPath(path string) []string {
