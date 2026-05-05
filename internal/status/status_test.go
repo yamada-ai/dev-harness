@@ -28,6 +28,7 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	checkResult := &checks.RunResult{
 		Project: config.ProjectConfig{Name: "app"},
 		Profile: "fast",
+		Forced:  true,
 		Git: checks.GitMetadata{
 			Head:     current.Head,
 			Branch:   current.Branch,
@@ -64,6 +65,7 @@ func TestArtifactsAndNextActions(t *testing.T) {
 		},
 	}
 	status.LastCheckProfile = status.Artifacts.Check.Profile
+	status.LastCheckForced = status.Artifacts.Check.Forced
 	status.SkippedChecksCount = skippedCount(checkPath)
 	status.NextActions = nextActions(status)
 
@@ -79,6 +81,12 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	if status.LastCheckProfile != "fast" {
 		t.Fatalf("last_check_profile = %q", status.LastCheckProfile)
 	}
+	if !status.LastCheckForced {
+		t.Fatalf("last_check_forced = %t", status.LastCheckForced)
+	}
+	if !status.Artifacts.Check.Forced {
+		t.Fatalf("check forced = %t", status.Artifacts.Check.Forced)
+	}
 	if status.SkippedChecksCount != 1 {
 		t.Fatalf("skipped checks = %d", status.SkippedChecksCount)
 	}
@@ -88,6 +96,7 @@ func TestCheckArtifactStaleOnHeadMismatch(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "last-check.json")
 	if err := report.WriteJSON(path, &checks.RunResult{
 		Profile: "full",
+		Forced:  true,
 		Git:     checks.GitMetadata{Head: "old", DiffHash: "same"},
 		Success: true,
 	}); err != nil {
@@ -100,6 +109,9 @@ func TestCheckArtifactStaleOnHeadMismatch(t *testing.T) {
 	}
 	if artifact.Profile != "full" {
 		t.Fatalf("artifact profile = %q", artifact.Profile)
+	}
+	if !artifact.Forced {
+		t.Fatalf("artifact forced = %t", artifact.Forced)
 	}
 }
 

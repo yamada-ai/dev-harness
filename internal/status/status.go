@@ -19,6 +19,7 @@ type Status struct {
 	Artifacts          ArtifactStatus `json:"artifacts"`
 	LLM                llm.Settings   `json:"llm"`
 	LastCheckProfile   string         `json:"last_check_profile"`
+	LastCheckForced    bool           `json:"last_check_forced"`
 	SkippedChecksCount int            `json:"skipped_checks_count"`
 	NextActions        []string       `json:"next_actions"`
 }
@@ -41,6 +42,7 @@ type CheckArtifact struct {
 	Exists    bool       `json:"exists"`
 	Success   bool       `json:"success"`
 	Profile   string     `json:"profile,omitempty"`
+	Forced    bool       `json:"forced"`
 	Head      string     `json:"head,omitempty"`
 	DiffHash  string     `json:"diff_hash,omitempty"`
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
@@ -96,6 +98,7 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 		},
 		LLM:                llm.Resolve(cfg.LLM),
 		LastCheckProfile:   check.Profile,
+		LastCheckForced:    check.Forced,
 		SkippedChecksCount: skippedChecksCount,
 	}
 	status.Artifacts.Review.Stale = reviewStale(status)
@@ -125,6 +128,7 @@ func checkArtifact(path string, current git.Snapshot) CheckArtifact {
 		Exists:    true,
 		Success:   result.Success,
 		Profile:   result.Profile,
+		Forced:    result.Forced,
 		Head:      result.Git.Head,
 		DiffHash:  result.Git.DiffHash,
 		UpdatedAt: &info.ModTime,

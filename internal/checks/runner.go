@@ -27,6 +27,7 @@ type RunResult struct {
 	Project            config.ProjectConfig `json:"project"`
 	Git                GitMetadata          `json:"git,omitempty"`
 	Profile            string               `json:"profile"`
+	Forced             bool                 `json:"forced"`
 	StartedAt          time.Time            `json:"started_at"`
 	EndedAt            time.Time            `json:"ended_at"`
 	Duration           string               `json:"duration"`
@@ -66,6 +67,7 @@ func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot, force 
 	result := &RunResult{
 		Project:   cfg.Project,
 		Profile:   profile,
+		Forced:    force,
 		StartedAt: started,
 		Success:   true,
 		Checks:    make([]CheckResult, 0, len(selected)),

@@ -115,7 +115,7 @@ Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr,
 
 `--force` ignores `run_when.changed_files_match` and runs all checks selected by profile.
 
-Skipped checks include `skip_reason`, `run_when`, and `matched_files` in the JSON result so agents can see why a gate did not run.
+Skipped checks include `skip_reason`, `run_when`, and `matched_files` in the JSON result so agents can see why a gate did not run. Forced runs are recorded as `forced: true` in the check result JSON and in `dh status --json`.
 
 ### `dh summarize-failure --json`
 
