@@ -8,6 +8,11 @@ checks:
     profiles:
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.py
+        - tests/**/*.py
+        - pyproject.toml
     timeout_seconds: 300
   - name: lint
     command: ruff check .
@@ -15,6 +20,11 @@ checks:
       - instant
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.py
+        - tests/**/*.py
+        - pyproject.toml
     timeout_seconds: 300
 
 context:

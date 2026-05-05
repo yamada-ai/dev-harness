@@ -25,9 +25,14 @@ type CheckConfig struct {
 	Name           string            `yaml:"name" json:"name"`
 	Command        string            `yaml:"command" json:"command"`
 	Profiles       []string          `yaml:"profiles,omitempty" json:"profiles,omitempty"`
+	RunWhen        RunWhenConfig     `yaml:"run_when,omitempty" json:"run_when,omitempty"`
 	TimeoutSeconds int               `yaml:"timeout_seconds,omitempty" json:"timeout_seconds,omitempty"`
 	WorkingDir     string            `yaml:"working_dir,omitempty" json:"working_dir,omitempty"`
 	Env            map[string]string `yaml:"env,omitempty" json:"env,omitempty"`
+}
+
+type RunWhenConfig struct {
+	ChangedFilesMatch []string `yaml:"changed_files_match,omitempty" json:"changed_files_match,omitempty"`
 }
 
 type ContextConfig struct {
@@ -122,6 +127,11 @@ checks:
     profiles:
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.ts
+        - src/**/*.tsx
+        - package.json
     timeout_seconds: 300
   - name: lint
     command: npm run lint
@@ -129,6 +139,11 @@ checks:
       - instant
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.ts
+        - src/**/*.tsx
+        - package.json
     timeout_seconds: 300
 
 context:

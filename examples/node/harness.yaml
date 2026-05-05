@@ -8,6 +8,11 @@ checks:
     profiles:
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.js
+        - src/**/*.ts
+        - package.json
     timeout_seconds: 300
   - name: lint
     command: npm run lint
@@ -15,6 +20,11 @@ checks:
       - instant
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.js
+        - src/**/*.ts
+        - package.json
     timeout_seconds: 300
 
 context:

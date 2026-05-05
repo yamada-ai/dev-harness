@@ -34,7 +34,10 @@ func TestArtifactsAndNextActions(t *testing.T) {
 			DiffHash: current.DiffHash,
 		},
 		Success: false,
-		Checks:  []checks.CheckResult{{Name: "test", Success: false}},
+		Checks: []checks.CheckResult{
+			{Name: "skip", Status: checks.CheckStatusSkipped, Success: true},
+			{Name: "test", Status: checks.CheckStatusFailed, Success: false},
+		},
 	}
 	if err := report.WriteJSON(checkPath, checkResult); err != nil {
 		t.Fatal(err)
@@ -61,6 +64,7 @@ func TestArtifactsAndNextActions(t *testing.T) {
 		},
 	}
 	status.LastCheckProfile = status.Artifacts.Check.Profile
+	status.SkippedChecksCount = skippedCount(checkPath)
 	status.NextActions = nextActions(status)
 
 	if !status.Artifacts.Check.Exists || status.Artifacts.Check.Success {
@@ -74,6 +78,9 @@ func TestArtifactsAndNextActions(t *testing.T) {
 	}
 	if status.LastCheckProfile != "fast" {
 		t.Fatalf("last_check_profile = %q", status.LastCheckProfile)
+	}
+	if status.SkippedChecksCount != 1 {
+		t.Fatalf("skipped checks = %d", status.SkippedChecksCount)
 	}
 }
 

@@ -8,6 +8,12 @@ checks:
     profiles:
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.kt
+        - src/**/*.kts
+        - build.gradle.kts
+        - settings.gradle.kts
     timeout_seconds: 600
   - name: lint
     command: ./gradlew ktlintCheck
@@ -15,6 +21,12 @@ checks:
       - instant
       - fast
       - full
+    run_when:
+      changed_files_match:
+        - src/**/*.kt
+        - src/**/*.kts
+        - build.gradle.kts
+        - settings.gradle.kts
     timeout_seconds: 600
 
 context:

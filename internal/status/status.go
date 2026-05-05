@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/yamada2/dev-harness/internal/checks"
 	"github.com/yamada2/dev-harness/internal/config"
 	harnesscontext "github.com/yamada2/dev-harness/internal/context"
 	"github.com/yamada2/dev-harness/internal/git"
@@ -13,12 +14,13 @@ import (
 )
 
 type Status struct {
-	Project          string         `json:"project"`
-	Git              GitStatus      `json:"git"`
-	Artifacts        ArtifactStatus `json:"artifacts"`
-	LLM              llm.Settings   `json:"llm"`
-	LastCheckProfile string         `json:"last_check_profile"`
-	NextActions      []string       `json:"next_actions"`
+	Project            string         `json:"project"`
+	Git                GitStatus      `json:"git"`
+	Artifacts          ArtifactStatus `json:"artifacts"`
+	LLM                llm.Settings   `json:"llm"`
+	LastCheckProfile   string         `json:"last_check_profile"`
+	SkippedChecksCount int            `json:"skipped_checks_count"`
+	NextActions        []string       `json:"next_actions"`
 }
 
 type GitStatus struct {
@@ -76,6 +78,7 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 	check := checkArtifact(paths.Check, gitSnapshot)
 	contextArtifact := contextArtifact(paths.Context, gitSnapshot)
 	review := reviewArtifact(paths.Review)
+	skippedChecksCount := skippedCount(paths.Check)
 	dirty := len(gitSnapshot.ChangedFiles) > 0
 	status := &Status{
 		Project: cfg.Project.Name,
@@ -91,8 +94,9 @@ func Collect(root string, cfg *config.Config, paths Paths) (*Status, error) {
 			Context: contextArtifact,
 			Review:  review,
 		},
-		LLM:              llm.Resolve(cfg.LLM),
-		LastCheckProfile: check.Profile,
+		LLM:                llm.Resolve(cfg.LLM),
+		LastCheckProfile:   check.Profile,
+		SkippedChecksCount: skippedChecksCount,
 	}
 	status.Artifacts.Review.Stale = reviewStale(status)
 	status.NextActions = nextActions(status)
@@ -159,6 +163,20 @@ func reviewArtifact(path string) ReviewArtifact {
 		Exists:    true,
 		UpdatedAt: &info.ModTime,
 	}
+}
+
+func skippedCount(path string) int {
+	result, err := report.ReadJSON(path)
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, check := range result.Checks {
+		if check.Status == checks.CheckStatusSkipped {
+			count++
+		}
+	}
+	return count
 }
 
 func nextActions(status *Status) []string {

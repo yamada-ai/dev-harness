@@ -56,6 +56,29 @@ func TestWriteMarkdown(t *testing.T) {
 	}
 }
 
+func TestWriteMarkdownSkips(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "report.md")
+	result := sampleResult()
+	result.Checks = append(result.Checks, checks.CheckResult{
+		Name:     "e2e",
+		Command:  "npm test",
+		Status:   checks.CheckStatusSkipped,
+		Duration: "0s",
+		Success:  true,
+	})
+	if err := WriteMarkdown(path, result); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "| e2e | skipped | 0 | 0s |") {
+		t.Fatalf("markdown missing skipped row:\n%s", string(data))
+	}
+}
+
 func sampleResult() *checks.RunResult {
 	now := time.Date(2026, 5, 3, 12, 0, 0, 0, time.UTC)
 	return &checks.RunResult{
@@ -68,6 +91,7 @@ func sampleResult() *checks.RunResult {
 		Checks: []checks.CheckResult{{
 			Name:      "test",
 			Command:   "go test ./...",
+			Status:    checks.CheckStatusPassed,
 			StartedAt: now,
 			EndedAt:   now.Add(time.Millisecond),
 			Duration:  "1ms",

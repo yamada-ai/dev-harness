@@ -46,6 +46,9 @@ func Build(result *checks.RunResult, contextSnapshot *harnesscontext.Snapshot) S
 	}
 	failed := []FailedCheckSummary{}
 	for _, check := range result.Checks {
+		if check.Status == checks.CheckStatusSkipped {
+			continue
+		}
 		if check.Success {
 			continue
 		}

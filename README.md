@@ -35,7 +35,7 @@ dh status --json                 # decide next action
 dh review --failed               # optional: LLM review of failures
 ```
 
-Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing.
+Each step writes a `.harness/` artifact. Check and context artifacts carry git `HEAD` and diff metadata so agents and CI can detect staleness without guessing. Checks can also be skipped deterministically when `run_when.changed_files_match` does not match the current diff.
 
 ## Design principles
 
@@ -111,11 +111,11 @@ Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr,
 
 `--json` prints the result to stdout in addition to writing the file. Use this in CI and agent integrations.
 
-`--profile` narrows execution to checks whose `profiles` include the requested profile. Checks without `profiles` run in every profile.
+`--profile` narrows execution to checks whose `profiles` include the requested profile. Checks without `profiles` run in every profile. Checks with `run_when.changed_files_match` are marked `skipped` when the current diff does not match.
 
 ### `dh summarize-failure --json`
 
-Reads `.harness/last-check.json` and `.harness/context.json`. Extracts failed checks, evidence lines, output tails, and likely affected files — without calling an LLM. This is the preferred failure signal for agents deciding where to inspect or edit next.
+Reads `.harness/last-check.json` and `.harness/context.json`. Extracts failed checks, evidence lines, output tails, and likely affected files — without calling an LLM. Skipped checks are ignored. This is the preferred failure signal for agents deciding where to inspect or edit next.
 
 ### `dh context [--summary]`
 
@@ -137,7 +137,7 @@ Captures a project snapshot to `.harness/context.json`: project metadata, git br
 
 ### `dh status --json`
 
-Prints current artifact state, git dirty state, LLM settings, and suggested next actions. This is the recommended entry point for agents that need to decide whether to run `check`, `context`, or `review`.
+Prints current artifact state, git dirty state, skipped check count, LLM settings, and suggested next actions. This is the recommended entry point for agents that need to decide whether to run `check`, `context`, or `review`.
 
 Artifacts are marked stale when their recorded git `HEAD` or diff hash does not match the current repository state.
 
@@ -224,6 +224,8 @@ Claude Code Hook example:
 }
 ```
 
+`run_when.changed_files_match` is the other execution filter. Use it when a check should only run for specific file types or paths, and leave `profiles` for coarse execution sets like `instant`, `fast`, `full`, and `ci`.
+
 ## Config schema
 
 ```yaml
@@ -235,6 +237,8 @@ checks:
   - name: string        # required, unique
     command: string     # required shell command
     profiles: [string, ...]  # optional execution profiles
+    run_when:
+      changed_files_match: [glob, ...]  # optional diff filter
     timeout_seconds: int       # default 300
     working_dir: string        # optional
     env:                       # optional key/value map

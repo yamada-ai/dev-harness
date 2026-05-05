@@ -53,10 +53,7 @@ func WriteMarkdown(path string, result *checks.RunResult) error {
 	fmt.Fprintf(&b, "| Check | Status | Exit Code | Duration |\n")
 	fmt.Fprintf(&b, "| --- | --- | ---: | ---: |\n")
 	for _, check := range result.Checks {
-		checkStatus := "passed"
-		if !check.Success {
-			checkStatus = "failed"
-		}
+		checkStatus := resultStatus(check)
 		fmt.Fprintf(&b, "| %s | %s | %d | %s |\n", escapeTable(check.Name), checkStatus, check.ExitCode, check.Duration)
 	}
 
@@ -79,8 +76,11 @@ func WriteMarkdown(path string, result *checks.RunResult) error {
 func PrintCheckSummary(w io.Writer, result *checks.RunResult) {
 	for _, check := range result.Checks {
 		status := "PASS"
-		if !check.Success {
+		switch resultStatus(check) {
+		case checks.CheckStatusFailed:
 			status = "FAIL"
+		case checks.CheckStatusSkipped:
+			status = "SKIP"
 		}
 		fmt.Fprintf(w, "%s %s (%s, exit %d)\n", status, check.Name, check.Duration, check.ExitCode)
 		if check.Stdout != "" {
@@ -105,4 +105,15 @@ func PrintCheckSummary(w io.Writer, result *checks.RunResult) {
 
 func escapeTable(value string) string {
 	return strings.ReplaceAll(value, "|", "\\|")
+}
+
+func resultStatus(check checks.CheckResult) string {
+	switch check.Status {
+	case checks.CheckStatusPassed, checks.CheckStatusFailed, checks.CheckStatusSkipped:
+		return check.Status
+	}
+	if check.Success {
+		return checks.CheckStatusPassed
+	}
+	return checks.CheckStatusFailed
 }

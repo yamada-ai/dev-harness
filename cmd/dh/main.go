@@ -102,17 +102,11 @@ func runCheck(args []string) error {
 		return err
 	}
 
-	result := checks.RunAll(cfg, *profile)
-	gitSnapshot, err := harnessgit.Collect(".")
-	if err == nil {
-		result.Git = checks.GitMetadata{
-			Head:              gitSnapshot.Head,
-			Branch:            gitSnapshot.Branch,
-			DiffHash:          gitSnapshot.DiffHash,
-			Dirty:             len(gitSnapshot.ChangedFiles) > 0,
-			ChangedFilesCount: len(gitSnapshot.ChangedFiles),
-		}
+	var gitSnapshot *harnessgit.Snapshot
+	if snapshot, err := harnessgit.Collect("."); err == nil {
+		gitSnapshot = &snapshot
 	}
+	result := checks.RunAll(cfg, *profile, gitSnapshot)
 	if err := os.MkdirAll(filepath.Dir(*statePath), 0o755); err != nil {
 		return err
 	}

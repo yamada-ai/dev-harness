@@ -13,7 +13,10 @@ import (
 func TestBuildNoFailures(t *testing.T) {
 	summary := Build(&checks.RunResult{
 		Success: true,
-		Checks:  []checks.CheckResult{{Name: "test", Success: true}},
+		Checks: []checks.CheckResult{
+			{Name: "skip", Status: checks.CheckStatusSkipped, Success: true},
+			{Name: "test", Success: true},
+		},
 	}, nil)
 
 	if !summary.Success || summary.FailedChecksCount != 0 || len(summary.FailedChecks) != 0 {
@@ -84,6 +87,19 @@ func TestContextOptional(t *testing.T) {
 
 	if !contains(summary.FailedChecks[0].LikelyFiles, "src/app.go") {
 		t.Fatalf("likely files = %#v", summary.FailedChecks[0].LikelyFiles)
+	}
+}
+
+func TestSkippedIgnored(t *testing.T) {
+	summary := Build(&checks.RunResult{
+		Checks: []checks.CheckResult{{
+			Name:    "skip",
+			Status:  checks.CheckStatusSkipped,
+			Success: true,
+		}},
+	}, nil)
+	if !summary.Success || summary.FailedChecksCount != 0 || len(summary.FailedChecks) != 0 {
+		t.Fatalf("summary = %+v", summary)
 	}
 }
 
