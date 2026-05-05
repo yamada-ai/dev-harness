@@ -105,13 +105,15 @@ context:
 
 ## Commands
 
-### `dh check [--json] [--profile <name>]`
+### `dh check [--json] [--profile <name>] [--force]`
 
 Runs all checks defined in `harness.yaml` sequentially. Captures stdout, stderr, exit code, and duration. Writes `.harness/last-check.json`. Exits non-zero when any check fails.
 
 `--json` prints the result to stdout in addition to writing the file. Use this in CI and agent integrations.
 
 `--profile` narrows execution to checks whose `profiles` include the requested profile. Checks without `profiles` run in every profile. Checks with `run_when.changed_files_match` are marked `skipped` when the current diff does not match.
+
+`--force` ignores `run_when.changed_files_match` and runs all checks selected by profile.
 
 ### `dh summarize-failure --json`
 

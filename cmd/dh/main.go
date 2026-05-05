@@ -92,6 +92,7 @@ func runCheck(args []string) error {
 	configPath := fs.String("config", defaultConfigPath, "config file to read")
 	statePath := fs.String("state", defaultStatePath, "path to write the latest check result")
 	profile := fs.String("profile", "", "check profile to run")
+	force := fs.Bool("force", false, "run selected checks even if run_when would skip them")
 	jsonOutput := fs.Bool("json", false, "print check result JSON to stdout")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -106,7 +107,7 @@ func runCheck(args []string) error {
 	if snapshot, err := harnessgit.Collect("."); err == nil {
 		gitSnapshot = &snapshot
 	}
-	result := checks.RunAll(cfg, *profile, gitSnapshot)
+	result := checks.RunAll(cfg, *profile, gitSnapshot, *force)
 	if err := os.MkdirAll(filepath.Dir(*statePath), 0o755); err != nil {
 		return err
 	}
@@ -388,7 +389,7 @@ func printUsage() {
 
 Usage:
   dh init [-config harness.yaml] [-force]
-  dh check [--json] [--profile <name>] [-config harness.yaml] [-state .harness/last-check.json]
+  dh check [--json] [--profile <name>] [--force] [-config harness.yaml] [-state .harness/last-check.json]
   dh context [--summary] [-config harness.yaml] [-out .harness/context.json]
   dh report [-input .harness/last-check.json] [-out reports]
   dh review [--failed] [--dry-run] [-prompt-out .harness/review-prompt.md] [-config harness.yaml] [-context .harness/context.json] [-state .harness/last-check.json] [-out .harness/review.md]

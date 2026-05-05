@@ -56,7 +56,7 @@ type CheckResult struct {
 	Success   bool      `json:"success"`
 }
 
-func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot) *RunResult {
+func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot, force bool) *RunResult {
 	selected := selectChecks(cfg.Checks, profile)
 	started := time.Now()
 	result := &RunResult{
@@ -77,7 +77,7 @@ func RunAll(cfg *config.Config, profile string, currentGit *git.Snapshot) *RunRe
 	}
 
 	for _, check := range selected {
-		if shouldSkipCheck(check, currentGit) {
+		if !force && shouldSkipCheck(check, currentGit) {
 			checkResult := SkipCheck(check)
 			result.SkippedChecksCount++
 			result.Checks = append(result.Checks, checkResult)

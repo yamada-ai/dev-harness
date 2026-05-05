@@ -18,7 +18,7 @@ func TestRunAllCapturesOutput(t *testing.T) {
 	result := RunAll(&config.Config{
 		Project: config.ProjectConfig{Name: "app", Type: "generic"},
 		Checks:  []config.CheckConfig{{Name: "say", Command: command}},
-	}, "", nil)
+	}, "", nil, false)
 
 	if !result.Success {
 		t.Fatalf("expected success: %+v", result.Checks[0])
@@ -42,7 +42,7 @@ func TestRunAllContinuesAfterFailure(t *testing.T) {
 			{Name: "fail", Command: fail},
 			{Name: "pass", Command: pass},
 		},
-	}, "", nil)
+	}, "", nil, false)
 
 	if result.Success {
 		t.Fatal("expected overall failure")
@@ -89,7 +89,7 @@ func TestRunAllStoresProfile(t *testing.T) {
 	result := RunAll(&config.Config{
 		Project: config.ProjectConfig{Name: "app", Type: "generic"},
 		Checks:  []config.CheckConfig{{Name: "say", Command: command}},
-	}, "fast", nil)
+	}, "fast", nil, false)
 	if result.Profile != "fast" {
 		t.Fatalf("profile = %q", result.Profile)
 	}
@@ -107,7 +107,7 @@ func TestRunAllSkipsUnmatchedRunWhen(t *testing.T) {
 			Command: command,
 			RunWhen: config.RunWhenConfig{ChangedFilesMatch: []string{"src/**/*.kt"}},
 		}},
-	}, "fast", &git.Snapshot{ChangedFiles: []string{"README.md"}})
+	}, "fast", &git.Snapshot{ChangedFiles: []string{"README.md"}}, false)
 
 	if !result.Success {
 		t.Fatalf("expected success: %+v", result)
@@ -136,7 +136,7 @@ func TestRunAllRunsMatchedRunWhen(t *testing.T) {
 			Command: command,
 			RunWhen: config.RunWhenConfig{ChangedFilesMatch: []string{"src/**/*.kt"}},
 		}},
-	}, "fast", &git.Snapshot{ChangedFiles: []string{"src/main/App.kt"}})
+	}, "fast", &git.Snapshot{ChangedFiles: []string{"src/main/App.kt"}}, false)
 
 	if !result.Success {
 		t.Fatalf("expected success: %+v", result)
@@ -147,5 +147,37 @@ func TestRunAllRunsMatchedRunWhen(t *testing.T) {
 	check := result.Checks[0]
 	if check.Status != CheckStatusPassed {
 		t.Fatalf("status = %q", check.Status)
+	}
+}
+
+func TestRunAllForceRunsRunWhenChecks(t *testing.T) {
+	command := "printf hello"
+	if runtime.GOOS == "windows" {
+		command = "echo hello"
+	}
+	result := RunAll(&config.Config{
+		Project: config.ProjectConfig{Name: "app", Type: "generic"},
+		Checks: []config.CheckConfig{{
+			Name:    "ktlint",
+			Command: command,
+			RunWhen: config.RunWhenConfig{ChangedFilesMatch: []string{"src/**/*.kt"}},
+		}},
+	}, "fast", &git.Snapshot{ChangedFiles: []string{"README.md"}}, true)
+
+	if !result.Success {
+		t.Fatalf("expected success: %+v", result)
+	}
+	if len(result.Checks) != 1 {
+		t.Fatalf("checks len = %d", len(result.Checks))
+	}
+	check := result.Checks[0]
+	if check.Status != CheckStatusPassed {
+		t.Fatalf("status = %q", check.Status)
+	}
+	if check.Stdout == "" {
+		t.Fatalf("expected command to run: %+v", check)
+	}
+	if result.SkippedChecksCount != 0 {
+		t.Fatalf("skipped = %d", result.SkippedChecksCount)
 	}
 }
